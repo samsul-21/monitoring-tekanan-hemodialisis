@@ -1,0 +1,85 @@
+# Monitoring Tekanan Darah pada Proses Hemodialisis
+
+Prototipe *simulator* sirkuit ekstrakorporeal untuk memantau tekanan **arterial** dan **venous** secara *real-time*. Tekanan dibaca dengan ADC 24-bit ADS1220, difilter dengan **Median Filter** dan **Exponential Weighted Moving Average (EWMA)**, lalu ditampilkan di GUI berbasis web.
+
+Repo ini berisi rancangan Proyek Akhir D4 Teknik Elektronika PENS.
+
+> Alat ini adalah prototipe untuk pengujian di laboratorium dan bukan perangkat medis. Batas alarm dapat diatur dan tidak ditujukan untuk keputusan klinis.
+
+## Struktur
+
+| Folder | Isi |
+|---|---|
+| [`firmware/`](firmware) | Firmware ESP32-S3 (PlatformIO, Arduino). Membaca sensor, memfilter, menjalankan pengaman pompa, dan mengirim JSON melalui serial. |
+| [`gui/`](gui) | Dashboard web (Vite + React + Web Serial). Menampilkan tekanan, alarm, sesi, dan ekspor CSV/PDF. |
+| [`pcb/Hemodialisis_N16R8/`](pcb/Hemodialisis_N16R8) | Skematik dan PCB KiCad, beserta gerber/plot, render 3D, dan pustaka simbol/footprint tambahan. |
+| [`pcb/Hemodialisis_N16R8_revisi/`](pcb/Hemodialisis_N16R8_revisi) | Revisi PCB. |
+| [`mekanik/chamber_RevC/`](mekanik/chamber_RevC) | Wadah cairan revisi C: gambar 2D (DXF/PDF), model 3D (STL/OBJ), dan pratinjau. |
+| [`dokumentasi/blok_diagram_flowchart/`](dokumentasi/blok_diagram_flowchart) | Blok diagram, flowchart, dan diagram *wiring*. |
+
+## Perangkat keras
+
+| Bagian | Komponen |
+|---|---|
+| Mikrokontroler | ESP32-S3-DevKitC-1 N16R8 |
+| ADC | ADS1220 24-bit (SPI), referensi internal 2,048 V |
+| Sensor *venous* | XGZP6847A 200KPG (0 sampai 200 kPa) pada AIN0 |
+| Sensor *arterial* | XGZP6847A 100KPGN (−100 sampai 0 kPa) pada AIN1 |
+| Pembagi tegangan | 15 kΩ / 10 kΩ per kanal (keluaran sensor 0,5 sampai 4,5 V) |
+| Pompa | Pompa peristaltik Kamoer 12 V melalui L298N dan relai daya |
+| Catu | PSU 12 V 5 A, MP1584 step-down ke 5 V |
+
+### Pin ESP32-S3 (sesuai PCB)
+
+| Fungsi | GPIO |
+|---|---|
+| ADS1220 CS / MOSI / SCLK / MISO / DRDY | 10 / 11 / 12 / 13 / 14 |
+| L298N IN1 / IN2 / ENA (pompa) | 4 / 5 / 15 |
+| L298N IN3 / IN4 / ENB | 6 / 7 / 16 |
+| Relai daya pompa | 17 |
+| Buzzer | 18 |
+| LED RUN / STANDBY / ALARM | 38 / 39 / 40 |
+| Tombol Start-Stop / Emergency / Reset | 1 / 2 / 21 |
+| Konektor J12 (cadangan, I2C) | SDA 8, SCL 9 |
+
+Catatan: tabel pin di `firmware/README.md` berasal dari versi uji awal. Acuan yang benar adalah tabel di atas dan `firmware/src/main.cpp`.
+
+## Firmware
+
+```bash
+cd firmware
+pio run -t upload        # board esp32-s3-devkitc-1
+```
+
+- Pengolahan sinyal: 7 sampel ADS1220 (330 SPS), median, lalu EWMA α = 0,2. Data dikirim 10 kali per detik.
+- Keluaran serial (115200 baud), satu JSON per baris:
+  `{"art":..,"ven":..,"artRaw":..,"venRaw":..,"rpm":..,"flow":..,"limVen":..,"block":..}`
+  `artRaw`/`venRaw` adalah hasil median sebelum EWMA.
+- Pengaman: pompa berhenti bila tekanan *venous* melewati batas, sinyal *heartbeat* dari GUI hilang lebih dari 3 detik, atau tombol Emergency ditekan.
+
+| Perintah | Fungsi |
+|---|---|
+| `1` / `0` | Mulai / hentikan aliran data |
+| `K` / `k` | Pompa nyala / mati |
+| `R` / `r` | Relai nyala / mati |
+| `B` / `b` | Buzzer nyala / mati |
+| `V<0..255>` | Kecepatan pompa (PWM) |
+| `H` | *Heartbeat* dari GUI |
+| `T<mmHg>;` | Batas alarm *venous* |
+| `?` | Status |
+
+## GUI
+
+```bash
+cd gui
+npm install
+npm run dev
+```
+
+Buka alamat yang tampil di terminal dengan peramban berbasis Chromium (Chrome/Edge), karena Web Serial hanya tersedia di sana. Tekan **Hubungkan** dan pilih port ESP32-S3.
+
+## Status pengembangan
+
+- Sensor kecepatan pompa (AS5600) belum dipasang, sehingga RPM dan laju alir tidak diukur.
+- Kendali PID belum diterapkan. Pompa berjalan *open-loop* dengan PWM tetap.
+- Sensor *venous* rusak pada uji perangkat keras 22–23 Desember 2026 dan sedang menunggu penggantian.

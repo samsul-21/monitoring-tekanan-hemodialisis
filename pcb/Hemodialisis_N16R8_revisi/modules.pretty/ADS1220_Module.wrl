@@ -1,0 +1,16 @@
+#VRML V2.0 utf8
+# ADS1220 module (representasi sederhana)
+Transform { children [
+Transform { translation 0 8.89 0.8 children Shape {
+  appearance Appearance { material Material { diffuseColor 0.05 0.15 0.45 } }
+  geometry Box { size 18 24 1.6 } } }
+Transform { translation 0 8.89 2.1 children Shape {
+  appearance Appearance { material Material { diffuseColor 0.05 0.05 0.05 } }
+  geometry Box { size 6 6 1.2 } } }
+Transform { translation -7.62 8.89 -0.4 children Shape {
+  appearance Appearance { material Material { diffuseColor 0.08 0.08 0.08 } }
+  geometry Box { size 2.6 20 2.6 } } }
+Transform { translation 7.62 8.89 -0.4 children Shape {
+  appearance Appearance { material Material { diffuseColor 0.08 0.08 0.08 } }
+  geometry Box { size 2.6 20 2.6 } } }
+] }

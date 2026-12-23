@@ -1,0 +1,17 @@
+(fp_lib_table
+	(version 7)
+	(lib
+		(name "modules")
+		(type "KiCad")
+		(uri "${KIPRJMOD}/modules.pretty")
+		(options "")
+		(descr "Custom module footprints - sistem Hemodialisis shield")
+	)
+	(lib
+		(name "tambahan")
+		(type "KiCad")
+		(uri "${KIPRJMOD}/tambahan.pretty")
+		(options "")
+		(descr "Footprint tambahan: AS5600 HW-993")
+	)
+)

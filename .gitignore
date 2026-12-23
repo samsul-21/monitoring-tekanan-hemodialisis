@@ -1,0 +1,23 @@
+# PlatformIO
+.pio/
+.vscode/
+
+# Node / Vite
+node_modules/
+dist/
+
+# KiCad
+*.lck
+*.bak
+*.bak_*
+*-backups/
+*.kicad_prl
+fp-info-cache
+
+# Sistem
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Riwayat lokal KiCad
+.history/

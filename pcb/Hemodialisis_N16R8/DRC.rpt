@@ -1,0 +1,73 @@
+** Drc report for Hemodialisis_N16R8.kicad_pcb **
+** Created on 2026-12-02T21:16:47 **
+** Report includes: Errors, Warnings **
+
+** Found 15 DRC violations **
+[lib_footprint_mismatch]: Footprint 'PinHeader_1x06_P2.54mm_Vertical' does not match copy in library 'Connector_PinHeader_2.54mm'
+    Local override; warning
+    @(97.0000 mm, 88.7000 mm): Footprint J5
+[lib_footprint_mismatch]: Footprint 'JST_XH_B3B-XH-A_1x03_P2.50mm_Vertical' does not match copy in library 'Connector_JST'
+    Local override; warning
+    @(117.4000 mm, 50.3000 mm): Footprint J10
+[lib_footprint_mismatch]: Footprint 'TerminalBlock_CUI_TB007-508-02_1x02_P5.08mm_Horizontal' does not match copy in library 'TerminalBlock_CUI'
+    Local override; warning
+    @(134.6000 mm, 63.7000 mm): Footprint J1
+[lib_footprint_mismatch]: Footprint 'PinHeader_1x03_P2.54mm_Vertical' does not match copy in library 'Connector_PinHeader_2.54mm'
+    Local override; warning
+    @(121.5400 mm, 88.8000 mm): Footprint J9
+[lib_footprint_mismatch]: Footprint 'JST_XH_B3B-XH-A_1x03_P2.50mm_Vertical' does not match copy in library 'Connector_JST'
+    Local override; warning
+    @(117.2000 mm, 62.6000 mm): Footprint J11
+[lib_footprint_mismatch]: Footprint 'TerminalBlock_CUI_TB007-508-02_1x02_P5.08mm_Horizontal' does not match copy in library 'TerminalBlock_CUI'
+    Local override; warning
+    @(134.7000 mm, 77.2000 mm): Footprint J6
+[lib_footprint_mismatch]: Footprint 'ADS1220_Module' does not match copy in library 'modules'
+    Local override; warning
+    @(97.8000 mm, 37.9100 mm): Footprint U2
+[silk_overlap]: Silkscreen clearance
+    Rule: board setup constraints silk; warning
+    @(56.2271 mm, 61.0100 mm): Segment of R7 on B.Silkscreen
+    @(55.6000 mm, 61.6700 mm): Reference field of R8
+[silk_overlap]: Silkscreen clearance
+    Rule: board setup constraints silk; warning
+    @(89.8729 mm, 66.6400 mm): Segment of R5 on B.Silkscreen
+    @(90.6317 mm, 66.8300 mm): Reference field of R6
+[silk_overlap]: Silkscreen clearance
+    Rule: board setup constraints silk; warning
+    @(89.9729 mm, 71.7900 mm): Segment of R3 on B.Silkscreen
+    @(90.7000 mm, 71.9300 mm): Reference field of R4
+[silk_overlap]: Silkscreen clearance
+    Rule: board setup constraints silk; warning
+    @(89.9047 mm, 74.2900 mm): Segment of R2 on B.Silkscreen
+    @(90.7000 mm, 74.5300 mm): Reference field of R3
+[silk_overlap]: Silkscreen clearance
+    Rule: board setup constraints silk; warning
+    @(89.9047 mm, 76.7900 mm): Segment of R1 on B.Silkscreen
+    @(90.6317 mm, 77.0300 mm): Reference field of R2
+[silk_overlap]: Silkscreen clearance
+    Rule: board setup constraints silk; warning
+    @(89.9729 mm, 69.1900 mm): Segment of R4 on B.Silkscreen
+    @(90.6000 mm, 69.3800 mm): Reference field of R5
+[silk_over_copper]: Silkscreen clipped by solder mask
+    Local override; warning
+    @(90.6000 mm, 69.3800 mm): Reference field of R5
+    @(89.2375 mm, 70.1000 mm): Pad 1 [IN4] of R4 on B.Cu
+[silk_over_copper]: Silkscreen clipped by solder mask
+    Local override; warning
+    @(90.7000 mm, 71.9300 mm): Reference field of R4
+    @(89.2375 mm, 72.7000 mm): Pad 1 [IN3] of R3 on B.Cu
+
+** Found 0 unconnected pads **
+
+** Found 0 Footprint errors **
+
+** Ignored checks **
+    - Footprint has no courtyard defined
+    - Track endpoint not centered on via
+    - Tuning profile track geometries
+    - Footprint doesn't match symbol's footprint filters
+    - PTH inside courtyard
+    - NPTH inside courtyard
+    - Footprint component type doesn't match footprint pads
+
+** End of Report **
