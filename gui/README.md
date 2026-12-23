@@ -1,11 +1,68 @@
+# GUI Monitoring Tekanan Hemodialisis
 
-  # Medical Monitoring Dashboard (Community)
+Dashboard web untuk prototipe monitoring tekanan *arterial* dan *venous* pada simulator sirkuit hemodialisis. GUI terhubung ke ESP32-S3 melalui **Web Serial** dengan kabel USB, menampilkan tekanan secara *real-time*, mengendalikan pompa, dan merekam data sesi.
 
-  This is a code bundle for Medical Monitoring Dashboard (Community). The original project is available at https://www.figma.com/design/I5KQSjDeaURfmx5Adz7hLz/Medical-Monitoring-Dashboard--Community-.
+Dibuat dengan Vite, React, dan Tailwind. Tampilan awalnya berasal dari templat Figma *Medical Monitoring Dashboard (Community)*.
 
-  ## Running the code
+## Menjalankan
 
-  Run `npm i` to install the dependencies.
+```bash
+npm install
+npm run dev        # server pengembangan
+npm run build      # hasil build ke folder dist/
+```
 
-  Run `npm run dev` to start the development server.
-  
+1. Buka alamat yang tampil di terminal dengan **Chrome atau Edge desktop**. Web Serial tidak tersedia di Firefox dan Safari.
+2. Tekan **Hubungkan ESP32**, lalu pilih port ESP32-S3.
+3. Tutup Serial Monitor atau program lain yang memakai port tersebut, karena satu port hanya bisa dipakai satu program.
+
+## Tab
+
+| Tab | Fungsi |
+|---|---|
+| **Hemodialysis Monitor** | Biodata pasien, parameter sesi dan batas alarm, Start/Stop/Emergency, grafik tekanan, Mode Purge, dan log kejadian |
+| **Patient Monitoring** | Ringkasan tekanan langsung dari sensor (tanpa harus menjalankan pompa), status sistem, hasil sesi, serta ekspor CSV dan PDF |
+
+## Fitur
+
+- **Tekanan *real-time***: grafik menampilkan dua garis, yaitu sinyal setelah *Median Filter* (`artRaw`/`venRaw`, tipis) dan sinyal akhir setelah EWMA (`art`/`ven`, tebal). Filter dijalankan di firmware, dan GUI tidak memfilter ulang data dari ESP.
+- **Label sumber data**: setiap panel menampilkan **LIVE sensor** bila data berasal dari ESP, atau **Simulasi** bila GUI berjalan tanpa perangkat.
+- **Mode Purge**: menjalankan pompa di luar sesi untuk mengosongkan selang. Kecepatan 30–100 %, mode *pulse* (hentak nyala-mati), dan berhenti otomatis setelah durasi yang dipilih (bawaan 30 detik).
+- **Sensor kecepatan**: `RPM_SENSOR_READY = false` di `src/app/lib/espSerial.ts`. Selama sensor belum dipasang, RPM dan laju alir ditampilkan "tidak diukur" dan kolomnya kosong saat ekspor.
+
+## Pengaman
+
+| Kondisi | Tindakan |
+|---|---|
+| Tekanan *venous* melewati batas alarm | Pompa berhenti, alarm berbunyi. Batas yang sama dikirim ke firmware (`T<mmHg>;`) sehingga firmware juga ikut menghentikan pompa. |
+| Data sensor berhenti lebih dari 2 detik | Sesi dihentikan |
+| Kabel USB terlepas | Sesi dihentikan, status koneksi berubah menjadi terputus |
+| GUI tidak merespons | GUI mengirim *heartbeat* `H` setiap 1 detik. Firmware mematikan pompa bila *heartbeat* hilang lebih dari 3 detik. |
+
+## Komunikasi dengan ESP32-S3
+
+- Serial 115200 baud, satu JSON per baris, 10 kali per detik:
+  `{"art":..,"ven":..,"artRaw":..,"venRaw":..,"rpm":..,"flow":..,"limVen":..,"block":..}`
+- Event tombol fisik dari ESP: `{"btn":"start"|"stop"|"emergency"|"reset"}`
+- Perintah yang dikirim GUI:
+
+| Perintah | Fungsi |
+|---|---|
+| `1` / `0` | Mulai / hentikan aliran data |
+| `K` / `k` | Pompa nyala / mati |
+| `B` / `b` | Buzzer nyala / mati |
+| `V<0..255>` | Kecepatan pompa (PWM). Saat sesi dimulai GUI mengirim `V255`. |
+| `H` | *Heartbeat* |
+| `T<mmHg>;` | Batas alarm *venous* |
+
+Pengaturan port dan pembacaan data ada di `src/app/lib/espSerial.ts` dan `src/app/lib/espContext.tsx`. Logika sesi, alarm, dan purge ada di `src/app/components/HemodialysisMonitor.tsx`.
+
+## Struktur
+
+| Lokasi | Isi |
+|---|---|
+| `src/app/App.tsx` | Tata letak, tab, dan tab Patient Monitoring |
+| `src/app/components/HemodialysisMonitor.tsx` | Tab Hemodialysis Monitor: sesi, alarm, grafik, purge |
+| `src/app/components/EspControls.tsx` | Tombol Hubungkan / Putuskan |
+| `src/app/lib/` | Koneksi serial, konteks ESP dan sesi, bunyi alarm, pewaktu |
+| `firmware/esp32s3_hemodialisis/` | Firmware versi lama. Firmware yang dipakai ada di folder `firmware/` pada akar repo. |
