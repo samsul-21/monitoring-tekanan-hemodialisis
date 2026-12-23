@@ -12,8 +12,7 @@ Repo ini berisi rancangan Proyek Akhir D4 Teknik Elektronika PENS.
 |---|---|
 | [`firmware/`](firmware) | Firmware ESP32-S3 (PlatformIO, Arduino). Membaca sensor, memfilter, menjalankan pengaman pompa, dan mengirim JSON melalui serial. |
 | [`gui/`](gui) | Dashboard web (Vite + React + Web Serial). Menampilkan tekanan, alarm, sesi, dan ekspor CSV/PDF. |
-| [`pcb/Hemodialisis_N16R8/`](pcb/Hemodialisis_N16R8) | Skematik dan PCB KiCad, beserta gerber/plot, render 3D, dan pustaka simbol/footprint tambahan. |
-| [`pcb/Hemodialisis_N16R8_revisi/`](pcb/Hemodialisis_N16R8_revisi) | Revisi PCB. |
+| [`pcb/Hemodialisis_N16R8/`](pcb/Hemodialisis_N16R8) | PCB yang digunakan pada prototipe: skematik dan PCB KiCad, beserta file drill, plot PDF, render 3D, dan pustaka simbol/footprint tambahan. |
 | [`mekanik/chamber_RevC/`](mekanik/chamber_RevC) | Wadah cairan revisi C: gambar 2D (DXF/PDF), model 3D (STL/OBJ), dan pratinjau. |
 | [`dokumentasi/blok_diagram_flowchart/`](dokumentasi/blok_diagram_flowchart) | Blok diagram, flowchart, dan diagram *wiring*. |
 
