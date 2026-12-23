@@ -41,7 +41,7 @@ Repo ini berisi rancangan Proyek Akhir D4 Teknik Elektronika PENS.
 | Tombol Start-Stop / Emergency / Reset | 1 / 2 / 21 |
 | Konektor J12 (cadangan, I2C) | SDA 8, SCL 9 |
 
-Catatan: tabel pin di `firmware/README.md` berasal dari versi uji awal. Acuan yang benar adalah tabel di atas dan `firmware/src/main.cpp`.
+Rincian pin lengkap ada di [`firmware/README.md`](firmware/README.md).
 
 ## Firmware
 

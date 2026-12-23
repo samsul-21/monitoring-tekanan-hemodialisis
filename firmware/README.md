@@ -1,7 +1,7 @@
 # Tes Sensor Tekanan XGZP6847A — ESP32-S3 + ADS1220
 
 Membaca **2 sensor** tekanan XGZP6847A lewat ADC 24-bit **ADS1220** dan
-**ESP32-S3 WROOM-1**:
+**ESP32-S3-DevKitC-1 N16R8** pada PCB `Hemodialisis_N16R8`:
 
 - **VENA** : `XGZP6847A200KPG` → 0–200 kPa → **AIN0**
 - **ARTERI** : `XGZP6847A100KPGN` → −100–0 kPa (garis terbalik) → **AIN1**
@@ -11,24 +11,41 @@ Keduanya output analog 0.5–4.5 V (supply 5 V). Lalu:
 1. **Mode TES** → cek apakah sensor benar-benar berfungsi (Serial Monitor).
 2. **Mode GUI** → kirim JSON ke dashboard web (Web Serial) seperti firmware lama.
 
-Pin SPI ADS1220 **sama persis** dengan project `battery-monitor-ads1220`, jadi
-kalau board ADS1220-mu sudah terpasang, kamu tinggal menambah sensor + divider.
+Semua pin di bawah mengikuti PCB `Hemodialisis_N16R8` dan definisi `PIN_*` di
+[src/main.cpp](src/main.cpp).
 
 ---
 
 ## 1. Rangkaian
 
-### a. ADS1220 → ESP32-S3 (SPI) — sama seperti project baterai
+### a. ADS1220 → ESP32-S3 (SPI)
 
 | ADS1220           | ESP32-S3 | Keterangan            |
 |-------------------|----------|-----------------------|
-| SCLK              | GPIO 4   | clock SPI             |
-| MISO (DOUT)       | GPIO 5   | data dari ADS1220     |
-| MOSI (DIN)        | GPIO 6   | data ke ADS1220       |
-| DRDY              | GPIO 8   | data ready (aktif LOW)|
-| CS                | GPIO 7   | chip select           |
+| CS                | GPIO 10  | chip select           |
+| MOSI (DIN)        | GPIO 11  | data ke ADS1220       |
+| SCLK              | GPIO 12  | clock SPI             |
+| MISO (DOUT)       | GPIO 13  | data dari ADS1220     |
+| DRDY              | GPIO 14  | data ready (aktif LOW)|
 | VDD / AVDD / DVDD | **3V3**  | power ADS1220         |
 | GND / AVSS / DVSS | **GND**  | ground                |
+
+### a2. Aktuator, indikator, dan tombol
+
+| Fungsi | ESP32-S3 | Keterangan |
+|---|---|---|
+| L298N IN1 / IN2 | GPIO 4 / 5 | arah motor A (pompa) |
+| L298N ENA | GPIO 15 | PWM kecepatan pompa |
+| L298N IN3 / IN4 / ENB | GPIO 6 / 7 / 16 | kanal B (tidak dipakai, ditahan LOW) |
+| Relai daya pompa | GPIO 17 | aktif HIGH, memutus 12 V ke L298N |
+| Buzzer | GPIO 18 | alarm |
+| LED1 / LED2 / LED3 | GPIO 38 / 39 / 40 | RUN / STANDBY / ALARM |
+| Tombol Start-Stop | GPIO 1 | aktif LOW (pull-up internal), header J13 |
+| Tombol Emergency | GPIO 2 | aktif LOW, header J13 |
+| Tombol Reset | GPIO 21 | aktif LOW, header J13 |
+| SDA / SCL (J12) | GPIO 8 / 9 | I2C cadangan (rencana sensor kecepatan AS5600) |
+
+> GPIO 35, 36, dan 37 **jangan dipakai**, karena terhubung ke PSRAM octal pada modul N16R8.
 
 ### b. Kedua sensor XGZP6847A (DIP-6) — power 5 V
 
@@ -114,7 +131,7 @@ Lakukan 3 uji ini:
 |---|------|-----------------------------------|
 | **1. Diam (tekanan nol)** | Biarkan sensor terbuka ke udara, jangan disentuh lubangnya | `Vsensor ≈ 0.5 V`, `P ≈ 0 kPa`. Angka stabil, cuma goyang di 2–3 digit terakhir. Ini titik nol (offset). |
 | **2. Ditiup / ditekan** | Tiup pelan lubang inlet, atau sambung selang lalu tekan | `Vsensor` **naik** di atas 0.5 V, `P(kPa)` ikut **naik**. Lepas → balik ke ~0.5 V. |
-| **3. Hisap (vakum)** | Sedot pelan udara dari inlet | Untuk varian gauge 0–10 kPa, `P` mentok di 0 (tak bisa negatif). Untuk varian `...PN` (bipolar) `P` jadi **negatif**. |
+| **3. Hisap (vakum)** | Sedot pelan udara dari inlet | Vena (200KPG): `P` mentok di 0, tidak bisa negatif. Arteri (100KPGN): `P` jadi **negatif**. Sensor arteri harus **dihisap**, karena tiupan membuatnya mentok di 4,5 V (0 kPa). |
 
 **Sensor dinyatakan berfungsi bila:**
 - Saat diam `Vsensor` mendekati **0.5 V** (bukan 0 V, bukan nempel 4.5 V).
@@ -133,10 +150,11 @@ Lakukan 3 uji ini:
 ### Tes kuantitatif (opsional, lebih meyakinkan)
 Titik nol harus `0.5 V`. Kalau mau cek span: beri tekanan yang diketahui
 (mis. kolom air **h cm** → `P(kPa) = 0.0981 × h`) lalu bandingkan dengan `P(kPa)`
-di layar. Selisih kecil normal; kalau konsisten meleset, sesuaikan `CAL_GAIN`/`CAL_OFFSET`.
+di layar. Selisih kecil normal; kalau konsisten meleset, sesuaikan `calGain`/`calOffset`
+pada definisi `Kanal` di [src/main.cpp](src/main.cpp).
 
-> Varianmu bukan 0–10 kPa? Ubah `P_MAX_KPA` (dan `P_MIN_KPA`) di
-> [src/main.cpp](src/main.cpp) sesuai tabel datasheet XGZP6847A.
+> Memakai varian lain? Ubah `vOutMin`/`vOutMax` dan `pMinKpa`/`pMaxKpa` pada
+> definisi `Kanal vena` / `Kanal arteri` di [src/main.cpp](src/main.cpp) sesuai datasheet.
 
 ---
 
@@ -152,12 +170,14 @@ Setelah yakin sensor beres:
 Firmware mengirim JSON 10×/detik, cocok dengan parser GUI (`espSerial.ts`):
 
 ```json
-{"art":4,"ven":130,"rpm":72,"flow":281,"block":false}
+{"art":-2,"ven":24,"artRaw":-2,"venRaw":25,"rpm":0,"flow":0,"limVen":250,"block":false}
 ```
 
-- `art` = tekanan terukur (mmHg) dari sensor XGZP6847A.
-- `ven`, `rpm`, `flow`, `block` = placeholder biar kompatibel. Isi sensor/logika
-  aslimu kalau sudah ada sensor kedua.
+- `art` / `ven` = tekanan arteri / vena terfilter (median + EWMA), mmHg.
+- `artRaw` / `venRaw` = hasil median sebelum EWMA, mmHg.
+- `rpm` / `flow` = 0 selama sensor kecepatan belum dipasang.
+- `limVen` = batas alarm vena yang sedang berlaku (diatur GUI dengan `T<mmHg>;`).
+- `block` = `true` bila tekanan vena melewati `limVen`.
 
 ---
 
