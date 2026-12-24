@@ -181,6 +181,30 @@ Firmware mengirim JSON 10×/detik, cocok dengan parser GUI (`espSerial.ts`):
 
 Perintah `X` mengaktifkan/mematikan **mode rekam mentah**: JSON berhenti, firmware mengirim ±83 baris/detik `D,<ms>,<Vvena>,<Varteri>` (tegangan OUT sensor, 1 konversi per kanal, tanpa median/EWMA). Pengaman *heartbeat* dan tombol tetap aktif. Dipakai untuk merekam data mentah pengujian.
 
+### Lewat WiFi
+
+Selain USB, firmware menyediakan jalur WiFi ([src/net.cpp](src/net.cpp)) dengan data dan perintah yang sama:
+
+1. Saat menyala, ESP mencoba WiFi router yang tersimpan (NVS) selama 10 detik.
+2. Gagal atau belum diatur → ESP membuat hotspot **`Hemodialisis-PA`** (password bawaan `hemodialisis`), GUI di **http://192.168.4.1**.
+3. Lewat router, GUI di **http://hemodialisis.local** atau IP dari router. Router putus > 20 detik → kembali ke hotspot.
+
+| Perintah | Fungsi |
+|---|---|
+| `W<ssid>\t<password>\n` | Simpan WiFi router lalu sambung; `W\n` = lupakan |
+| `A<password>\n` | Ganti password hotspot (min. 8 karakter) |
+| `N` | Kirim `{"net":{"mode":"sta"/"ap","ssid":..,"ip":..,"rssi":..,"clients":..}}` |
+
+GUI tertanam di firmware sebagai [src/gui_files.h](src/gui_files.h) (gzip). Setelah GUI diubah:
+
+```bash
+cd ../gui && npm run build
+cd ../firmware && python tools/embed_gui.py ../gui/dist
+pio run -t upload
+```
+
+Partisi memakai `default_16MB.csv` (modul N16R8). Library: ESP32Async `AsyncTCP` dan `ESPAsyncWebServer` (tidak memblok loop pengaman).
+
 ---
 
 ## 5. Perintah cepat

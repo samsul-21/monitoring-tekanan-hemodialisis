@@ -7,6 +7,9 @@
      - Koneksi TIDAK putus saat pindah tab (komponen tab boleh unmount,
        provider ini tetap hidup).
      - Cabut/colok USB → auto-reconnect tanpa popup (izin diingat browser).
+     - Jalur WiFi (WebSocket, espWs.ts) memakai data & perintah yang sama.
+       Bila GUI dibuka dari ESP (http://hemodialisis.local / 192.168.4.1)
+       WiFi tersambung otomatis dan disambung ulang bila sempat putus.
    ────────────────────────────────────────────────────────────── */
 
 import { RPM_SENSOR_READY } from "./espSerial";
@@ -24,10 +27,20 @@ import {
   isWebSerialSupported,
   listAuthorizedPorts,
   requestNewPort,
+  type EspNetInfo,
   type EspPort,
   type EspSample,
   type EspSerialHandle,
 } from "./espSerial";
+import {
+  connectEspWs,
+  isServedFromEsp,
+  isWifiAllowed,
+  loadWifiHost,
+  saveWifiHost,
+} from "./espWs";
+
+export type EspTransport = "usb" | "wifi";
 
 type BtnHandler = (btn: string) => void;
 
@@ -51,6 +64,18 @@ export type EspContextValue = {
   refreshPorts: () => Promise<EspPort[]>;
   /** daftarkan handler untuk event tombol fisik {"btn":...} dari ESP */
   setBtnHandler: (fn: BtnHandler | null) => void;
+  /** jalur koneksi aktif (null bila terputus) */
+  transport: EspTransport | null;
+  /** status WiFi ESP terakhir yang dilaporkan */
+  net: EspNetInfo | null;
+  wifiAllowed: boolean;
+  servedFromEsp: boolean;
+  wifiHost: string;
+  setWifiHost: (h: string) => void;
+  connectWifi: (host?: string) => Promise<void>;
+  /** simpan WiFi router di ESP (ssid kosong = lupakan → hotspot ESP) */
+  setEspWifi: (ssid: string, pass: string) => void;
+  setEspApPass: (pass: string) => void;
 };
 
 const Ctx = createContext<EspContextValue | null>(null);
@@ -67,6 +92,13 @@ export function EspProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [ports, setPorts] = useState<EspPort[]>([]);
   const [selectedPortIdx, setSelectedPortIdx] = useState(0);
+  const [transport, setTransport] = useState<EspTransport | null>(null);
+  const [net, setNet] = useState<EspNetInfo | null>(null);
+  const [wifiHost, setWifiHostState] = useState(loadWifiHost);
+  const transportRef = useRef<EspTransport | null>(null);
+  const wantWifiRef = useRef(false); // sambung ulang otomatis bila WiFi putus
+  const wifiBusyRef = useRef(false); // percobaan WiFi sedang berjalan
+  transportRef.current = transport;
 
   const connectedRef = useRef(false);
   const sampleRef = useRef<EspSample | null>(null);
@@ -84,6 +116,76 @@ export function EspProvider({ children }: { children: ReactNode }) {
     return list;
   }
 
+  // Sampel dari jalur mana pun (USB/WiFi) diproses sama.
+  function handleSample(s: EspSample) {
+    if (!s) return;
+    if (typeof s.btn === "string") {
+      btnRef.current?.(s.btn);
+      return;
+    }
+    if (s.net) {
+      setNet(s.net);
+      return;
+    }
+    if (!RPM_SENSOR_READY) { delete s.rpm; delete s.flow; } // sensor belum siap
+    sampleRef.current = s;
+    sampleAtRef.current = Date.now();
+  }
+
+  function markClosed(t: EspTransport) {
+    if (transportRef.current !== t) return; // event dari jalur lain → abaikan
+    handleRef.current = null;
+    sampleRef.current = null;
+    transportRef.current = null;
+    setTransport(null);
+    setConnected(false);
+  }
+
+  function setWifiHost(h: string) {
+    setWifiHostState(h);
+    saveWifiHost(h);
+  }
+
+  async function connectWifi(host?: string): Promise<void> {
+    const target = (host ?? wifiHost).trim();
+    if (!target) return;
+    if (!isWifiAllowed()) {
+      setError(
+        "Halaman HTTPS (GitHub Pages) tidak bisa tersambung ke ESP lewat WiFi. " +
+          "Sambungkan laptop/HP ke WiFi ESP lalu buka http://hemodialisis.local atau http://192.168.4.1.",
+      );
+      return;
+    }
+    if (wifiBusyRef.current) return;
+    if (handleRef.current) await disconnect();
+    wifiBusyRef.current = true;
+    setError(null);
+    setConnecting(true);
+    wantWifiRef.current = true;
+    try {
+      const handle = await connectEspWs({
+        host: target,
+        onData: handleSample,
+        onClose: () => markClosed("wifi"),
+      });
+      handleRef.current = handle;
+      transportRef.current = "wifi";
+      setTransport("wifi");
+      setConnected(true);
+      if (target !== wifiHost && !isServedFromEsp()) setWifiHost(target);
+      void handle.send("N");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      // Saat menyambung ulang otomatis jangan banjiri layar dengan error.
+      if (!connectedRef.current) setError(msg);
+    } finally {
+      wifiBusyRef.current = false;
+      setConnecting(false);
+    }
+  }
+  const connectWifiRef = useRef(connectWifi);
+  connectWifiRef.current = connectWifi;
+
   async function connect(chosen?: EspPort): Promise<void> {
     if (!isWebSerialSupported()) {
       setError(
@@ -95,26 +197,18 @@ export function EspProvider({ children }: { children: ReactNode }) {
     setError(null);
     setConnecting(true);
     try {
+      if (handleRef.current) await disconnect();
       const handle = await connectEsp({
         baudRate: 115200,
         port: picked?.port,
-        onData: (s) => {
-          if (s && typeof s.btn === "string") {
-            btnRef.current?.(s.btn);
-            return;
-          }
-          if (!RPM_SENSOR_READY && s) { delete s.rpm; delete s.flow; } // sensor belum siap
-          sampleRef.current = s;
-          sampleAtRef.current = Date.now();
-        },
-        onClose: () => {
-          handleRef.current = null;
-          sampleRef.current = null;
-          setConnected(false);
-        },
+        onData: handleSample,
+        onClose: () => markClosed("usb"),
       });
       handleRef.current = handle;
+      transportRef.current = "usb";
+      setTransport("usb");
       setConnected(true);
+      void handle.send("N"); // minta status WiFi ESP
       void refreshPorts();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -148,6 +242,9 @@ export function EspProvider({ children }: { children: ReactNode }) {
     const h = handleRef.current;
     handleRef.current = null;
     sampleRef.current = null;
+    wantWifiRef.current = false; // diputus manual → jangan sambung ulang
+    transportRef.current = null;
+    setTransport(null);
     setConnected(false);
     if (h) {
       try {
@@ -166,11 +263,34 @@ export function EspProvider({ children }: { children: ReactNode }) {
     btnRef.current = fn;
   }
 
+  function setEspWifi(ssid: string, pass: string): void {
+    send(ssid ? `W${ssid}\t${pass}\n` : "W\n");
+  }
+
+  function setEspApPass(pass: string): void {
+    send(`A${pass}\n`);
+  }
+
+  // GUI dibuka dari ESP → sambung WiFi otomatis; jaga tetap tersambung.
+  useEffect(() => {
+    if (isServedFromEsp()) {
+      wantWifiRef.current = true;
+      void connectWifiRef.current(location.host);
+    }
+    const id = setInterval(() => {
+      if (wantWifiRef.current && !connectedRef.current && !handleRef.current) {
+        void connectWifiRef.current();
+      }
+    }, 3000);
+    return () => clearInterval(id);
+  }, []);
+
   // Auto-connect saat app dibuka (tanpa popup bila port sudah diizinkan).
   useEffect(() => {
     if (autoTried.current) return;
     autoTried.current = true;
     (async () => {
+      if (isServedFromEsp()) return; // dibuka dari ESP → pakai WiFi
       const list = await refreshPorts();
       if (list.length > 0 && !connectedRef.current) {
         await connect(list[0]);
@@ -196,9 +316,7 @@ export function EspProvider({ children }: { children: ReactNode }) {
       if (list.length > 0) await connectRef.current?.(list[0]);
     };
     const onDisconnect = async () => {
-      handleRef.current = null;
-      sampleRef.current = null;
-      setConnected(false);
+      markClosed("usb"); // hanya memutus bila yang aktif memang USB
       setPorts(await listAuthorizedPorts());
     };
 
@@ -228,6 +346,15 @@ export function EspProvider({ children }: { children: ReactNode }) {
     send,
     refreshPorts,
     setBtnHandler,
+    transport,
+    net,
+    wifiAllowed: isWifiAllowed(),
+    servedFromEsp: isServedFromEsp(),
+    wifiHost,
+    setWifiHost,
+    connectWifi,
+    setEspWifi,
+    setEspApPass,
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

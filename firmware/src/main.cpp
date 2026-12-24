@@ -46,6 +46,7 @@
 #include <SPI.h>
 #include <Wire.h>
 #include "AS5600.h"   // RobTillaart AS5600 (sensor kecepatan magnetik I2C)
+#include "net.h"      // jalur WiFi (hotspot/router + WebSocket + GUI tertanam)
 
 // ===========================================================================
 //  MODE OUTPUT
@@ -295,6 +296,8 @@ uint32_t tHb     = 0;
 
 // buzzerOn = alarm EMERGENCY aktif. Saat aktif, buzzer+LED3 TIDAK solid,
 // tapi mengikuti pola beep/kedip di updateAlarm() (non-blocking).
+void kirim(const char *line);   // di bawah: kirim ke USB + WiFi
+
 void setBuzzer(bool on) {
   buzzerOn = on;
   if (!on) {                                   // alarm dimatikan → langsung diam
@@ -356,7 +359,7 @@ void cekHeartbeat() {
   if (millis() - tHb > HB_TIMEOUT) {
     setPump(false);
     setBuzzer(true);                 // berhenti lewat tombol RESET atau GUI
-    Serial.println("{\"btn\":\"watchdog\"}");
+    kirim("{\"btn\":\"watchdog\"}");
   }
 }
 
@@ -393,7 +396,7 @@ float bacaRpm() {
   return fabsf(rpm);
 }
 
-/* Perintah dari GUI (1 karakter per perintah, newline diabaikan):
+/* Perintah dari GUI — SAMA untuk USB (Serial) dan WiFi (WebSocket):
      '1' mulai streaming   '0' stop streaming
      'B' buzzer ON         'b' buzzer OFF
      'K' pompa (motor) ON  'k' pompa OFF
@@ -404,95 +407,150 @@ float bacaRpm() {
      'X' mode rekam mentah ON/OFF: tiap ~12 ms kirim "D,<ms>,<Vvena>,<Varteri>"
          (tegangan OUT sensor, 1 konversi per kanal, tanpa median/EWMA/clamp).
          Selama mode ini JSON GUI berhenti; pengaman heartbeat & tombol tetap jalan.
+     'W' atur WiFi: "W<ssid>\t<password>\n"; "W\n" = lupakan (pakai hotspot ESP)
+     'A' password hotspot ESP: "A<password min 8>\n"
+     'N' status jaringan → {"net":{...}}
      '?' cetak status      (balasan diawali "ACK,")                           */
 bool rekamRaw = false;   // mode rekam mentah (perintah 'X')
 
-void handleSerial() {
-  while (Serial.available()) {
-    char c = Serial.read();
-    switch (c) {
-      case '1': streaming = true;  vena.ewmaReset = arteri.ewmaReset = true; break;
-      case '0': streaming = false; break;
-      case 'B': setBuzzer(true);  break;
-      case 'b': setBuzzer(false); break;
-      case 'K': setPump(true); startBeep();  break;   // Start → beep singkat
-      case 'k': setPump(false);   break;
-      case 'R': setRelay(true);   break;
-      case 'r': setRelay(false);  break;
-      case 'V': {                 // set kecepatan pompa: 'V' + angka 0..255 (mis. "V180")
-        char buf[4]; int n = 0; uint32_t t = millis();
-        while (n < 3 && millis() - t < 30) {        // kumpulkan digit (tunggu singkat)
-          if (Serial.available()) {
-            char d = Serial.peek();
-            if (d >= '0' && d <= '9') { buf[n++] = Serial.read(); t = millis(); }
-            else break;
-          }
-        }
-        buf[n] = '\0';
-        if (n > 0) {
-          int v = atoi(buf);
-          if (v < 0) v = 0; if (v > 255) v = 255;
-          pumpPwm = (uint8_t)v;
-          if (pumpOn) analogWrite(PIN_ENA, pumpPwm);   // terapkan langsung bila pompa jalan
-        }
-        break;
-      }
-      case 'H': hbAktif = true; tHb = millis(); break;
-      case 'T': {                 // batas alarm vena: 'T' + 1..1500 + ';'
-        int v = 0, n = 0; bool lengkap = false; uint32_t t = millis();
-        while (millis() - t < 30) {
-          if (!Serial.available()) continue;
-          char d = Serial.peek();
-          if (d >= '0' && d <= '9' && n < 4) { v = v * 10 + (Serial.read() - '0'); n++; t = millis(); }
-          else { if (d == ';') { Serial.read(); lengkap = true; } break; }
-        }
-        if (lengkap && n > 0 && v >= 1 && v <= 1500) venAlarm = v;   // selain itu diabaikan
-        break;
-      }
-      case 'X': rekamRaw = !rekamRaw; streaming = false; break;
-      case '?':
-        Serial.printf("ACK,stream=%d,pump=%d,buzzer=%d,relay=%d,pwm=%d,limVen=%d,hb=%d\n",
-                      streaming, pumpOn, buzzerOn, relayOn, pumpPwm, venAlarm, hbAktif);
-        break;
-      case 'P': {   // tes keberadaan modul: pull-down internal, cek pull-up eksternal
-        Wire.end();
-        pinMode(PIN_SDA, INPUT_PULLDOWN);
-        pinMode(PIN_SCL, INPUT_PULLDOWN);
-        delay(5);
-        int sda = 0, scl = 0;
-        for (int i = 0; i < 20; i++) { sda += digitalRead(PIN_SDA); scl += digitalRead(PIN_SCL); delay(1); }
-        Serial.printf("PULLTEST (pulldown internal ON) | SDA=%d/20 SCL=%d/20 | "
-                      "HIGH(~20)=ada pull-up eksternal=modul tersambung+bertenaga; LOW(~0)=modul tidak tersambung/tanpa daya\n",
-                      sda, scl);
-        Wire.begin(PIN_SDA, PIN_SCL);
-        break;
-      }
-      case 'I': {   // scan seluruh bus I2C + cek level pin
-        Serial.printf("SCAN | SDA(GPIO%d)=%d SCL(GPIO%d)=%d (1=high/pull-up OK, 0=low/short/no-pullup)\n",
-                      PIN_SDA, digitalRead(PIN_SDA), PIN_SCL, digitalRead(PIN_SCL));
-        int found = 0;
-        for (uint8_t a = 1; a < 127; a++) {
-          Wire.beginTransmission(a);
-          if (Wire.endTransmission() == 0) { Serial.printf("  device @0x%02X\n", a); found++; }
-        }
-        Serial.printf("SCAN done | %d device ditemukan (AS5600=0x36, AS5600L=0x40)\n", found);
-        break;
-      }
-      case 'D': {   // diagnosa AS5600 (I2C + magnet)
-        Wire.beginTransmission(0x36);
-        bool ack = (Wire.endTransmission() == 0);
-        float rpmNow = bacaRpm();
-        Serial.printf(
-          "AS5600 DIAG | i2c@0x36=%d conn=%d | magnet=%d weak=%d strong=%d | "
-          "status=0x%02X agc=%d magnitude=%u angle=%u | rpm=%.1f\n",
-          ack ? 1 : 0, as5600.isConnected() ? 1 : 0,
-          as5600.detectMagnet() ? 1 : 0, as5600.magnetTooWeak() ? 1 : 0,
-          as5600.magnetTooStrong() ? 1 : 0, as5600.readStatus(), as5600.readAGC(),
-          as5600.readMagnitude(), as5600.rawAngle(), rpmNow);
-        break;
-      }
-      default: break;   // abaikan newline / karakter lain
+// Kirim satu baris ke USB dan ke semua klien WiFi.
+void kirim(const char *line) {
+  Serial.println(line);
+  netBroadcast(line);
+}
+
+void kirimNet() { char b[256]; netInfoJson(b, sizeof b); kirim(b); }
+
+// Parser per sumber (USB & WiFi punya status sendiri agar tidak tercampur).
+struct Parser { char st = 0; char buf[100]; uint8_t n = 0; uint32_t t = 0; };
+Parser pUsb, pWifi;
+
+void terapkanV(Parser &p) {
+  if (p.n > 0) {
+    p.buf[p.n] = '\0';
+    int v = constrain(atoi(p.buf), 0, 255);
+    pumpPwm = (uint8_t)v;
+    if (pumpOn) analogWrite(PIN_ENA, pumpPwm);   // terapkan langsung bila pompa jalan
+  }
+  p.st = 0; p.n = 0;
+}
+
+void terapkanTeks(Parser &p) {   // perintah W / A (diakhiri newline)
+  p.buf[p.n] = '\0';
+  if (p.st == 'W') {
+    char *tab = strchr(p.buf, '\t');
+    const char *pw = "";
+    if (tab) { *tab = '\0'; pw = tab + 1; }
+    netSetWifi(p.buf, pw);
+  } else if (p.st == 'A') {
+    if (!netSetApPass(p.buf)) kirim("ACK,ap=ditolak(min 8 karakter)");
+  }
+  p.st = 0; p.n = 0;
+}
+
+void perintahTunggal(char c) {
+  switch (c) {
+    case '1': streaming = true;  vena.ewmaReset = arteri.ewmaReset = true; break;
+    case '0': streaming = false; break;
+    case 'B': setBuzzer(true);  break;
+    case 'b': setBuzzer(false); break;
+    case 'K': setPump(true); startBeep();  break;   // Start → beep singkat
+    case 'k': setPump(false);   break;
+    case 'R': setRelay(true);   break;
+    case 'r': setRelay(false);  break;
+    case 'H': hbAktif = true; tHb = millis(); break;
+    case 'X': rekamRaw = !rekamRaw; streaming = false; break;
+    case 'N': kirimNet(); break;
+    case '?': {
+      char b[160];
+      snprintf(b, sizeof b, "ACK,stream=%d,pump=%d,buzzer=%d,relay=%d,pwm=%d,limVen=%d,hb=%d",
+               streaming, pumpOn, buzzerOn, relayOn, pumpPwm, venAlarm, hbAktif);
+      kirim(b);
+      break;
     }
+    case 'P': {   // tes keberadaan modul: pull-down internal, cek pull-up eksternal
+      Wire.end();
+      pinMode(PIN_SDA, INPUT_PULLDOWN);
+      pinMode(PIN_SCL, INPUT_PULLDOWN);
+      delay(5);
+      int sda = 0, scl = 0;
+      for (int i = 0; i < 20; i++) { sda += digitalRead(PIN_SDA); scl += digitalRead(PIN_SCL); delay(1); }
+      Serial.printf("PULLTEST (pulldown internal ON) | SDA=%d/20 SCL=%d/20 | "
+                    "HIGH(~20)=ada pull-up eksternal=modul tersambung+bertenaga; LOW(~0)=modul tidak tersambung/tanpa daya\n",
+                    sda, scl);
+      Wire.begin(PIN_SDA, PIN_SCL);
+      break;
+    }
+    case 'I': {   // scan seluruh bus I2C + cek level pin
+      Serial.printf("SCAN | SDA(GPIO%d)=%d SCL(GPIO%d)=%d (1=high/pull-up OK, 0=low/short/no-pullup)\n",
+                    PIN_SDA, digitalRead(PIN_SDA), PIN_SCL, digitalRead(PIN_SCL));
+      int found = 0;
+      for (uint8_t a = 1; a < 127; a++) {
+        Wire.beginTransmission(a);
+        if (Wire.endTransmission() == 0) { Serial.printf("  device @0x%02X\n", a); found++; }
+      }
+      Serial.printf("SCAN done | %d device ditemukan (AS5600=0x36, AS5600L=0x40)\n", found);
+      break;
+    }
+    case 'D': {   // diagnosa AS5600 (I2C + magnet)
+      Wire.beginTransmission(0x36);
+      bool ack = (Wire.endTransmission() == 0);
+      float rpmNow = bacaRpm();
+      Serial.printf(
+        "AS5600 DIAG | i2c@0x36=%d conn=%d | magnet=%d weak=%d strong=%d | "
+        "status=0x%02X agc=%d magnitude=%u angle=%u | rpm=%.1f\n",
+        ack ? 1 : 0, as5600.isConnected() ? 1 : 0,
+        as5600.detectMagnet() ? 1 : 0, as5600.magnetTooWeak() ? 1 : 0,
+        as5600.magnetTooStrong() ? 1 : 0, as5600.readStatus(), as5600.readAGC(),
+        as5600.readMagnitude(), as5600.rawAngle(), rpmNow);
+      break;
+    }
+    default: break;   // abaikan newline / karakter lain
+  }
+}
+
+void prosesByte(Parser &p, char c) {
+  p.t = millis();
+  switch (p.st) {
+    case 'V':
+      if (c >= '0' && c <= '9' && p.n < 3) { p.buf[p.n++] = c; if (p.n == 3) terapkanV(p); return; }
+      terapkanV(p);                         // angka selesai → c diproses sebagai perintah baru
+      break;
+    case 'T':
+      if (c >= '0' && c <= '9' && p.n < 4) { p.buf[p.n++] = c; return; }
+      if (c == ';') {
+        p.buf[p.n] = '\0';
+        int v = atoi(p.buf);
+        if (p.n > 0 && v >= 1 && v <= 1500) venAlarm = v;   // selain itu diabaikan
+        p.st = 0; p.n = 0;
+        return;
+      }
+      p.st = 0; p.n = 0;                    // format salah → abaikan, proses c
+      break;
+    case 'W': case 'A':
+      if (c == '\n' || c == '\r') { terapkanTeks(p); return; }
+      if (p.n < sizeof(p.buf) - 1) p.buf[p.n++] = c;
+      return;
+  }
+  if (c == 'V' || c == 'T' || c == 'W' || c == 'A') { p.st = c; p.n = 0; return; }
+  perintahTunggal(c);
+}
+
+// Akhir pesan / jeda: angka V yang menggantung diterapkan, sisanya dibuang.
+void tutupParser(Parser &p) {
+  if (p.st == 'V') terapkanV(p);
+  else { p.st = 0; p.n = 0; }
+}
+
+void handleSerial() {
+  while (Serial.available()) prosesByte(pUsb, (char)Serial.read());
+  if (pUsb.st && millis() - pUsb.t > (pUsb.st == 'W' || pUsb.st == 'A' ? 500u : 30u))
+    tutupParser(pUsb);
+
+  char c;
+  while (netReadByte(c)) {
+    if (c == 0x04) tutupParser(pWifi);      // satu pesan WebSocket selesai
+    else prosesByte(pWifi, c);
   }
 }
 
@@ -517,17 +575,17 @@ bool pressed(Btn &b) {
 // Baca ketiga tombol -> aksi hardware langsung + kirim event JSON ke GUI.
 void handleButtons() {
   if (pressed(bStart)) {
-    if (!pumpOn) { setPump(true);  Serial.println("{\"btn\":\"start\"}"); }
-    else         { setPump(false); Serial.println("{\"btn\":\"stop\"}");  }
+    if (!pumpOn) { setPump(true);  kirim("{\"btn\":\"start\"}"); }
+    else         { setPump(false); kirim("{\"btn\":\"stop\"}");  }
   }
   if (pressed(bEmg)) {                 // emergency: aman walau GUI putus
     setPump(false);
     setBuzzer(true);
-    Serial.println("{\"btn\":\"emergency\"}");
+    kirim("{\"btn\":\"emergency\"}");
   }
   if (pressed(bReset)) {
     setBuzzer(false);
-    Serial.println("{\"btn\":\"reset\"}");
+    kirim("{\"btn\":\"reset\"}");
   }
 }
 
@@ -566,6 +624,8 @@ void setup() {
   SPI.begin(PIN_SCLK, PIN_MISO, PIN_MOSI, PIN_CS);
   adsInit();
 
+  netSetup();        // WiFi: router tersimpan → atau hotspot "Hemodialisis-PA"
+
 #if !MODE_GUI
   Serial.println();
   Serial.println("== TES 2 SENSOR XGZP6847A via ADS1220 + ESP32-S3 ==");
@@ -584,7 +644,9 @@ void setup() {
 //  Loop
 // ---------------------------------------------------------------------------
 void loop() {
-  handleSerial();    // perintah dari GUI (buzzer/relay/pompa/stream)
+  handleSerial();    // perintah dari GUI via USB & WiFi (buzzer/relay/pompa/stream)
+  netLoop();         // status WiFi (router → hotspot bila gagal)
+  if (netInfoChanged()) kirimNet();   // umumkan mode/IP WiFi ke GUI
   handleButtons();   // tombol fisik -> aksi lokal + event ke GUI
   cekHeartbeat();    // GUI/USB putus saat pompa jalan -> stop + alarm
   updateIndicators();// LED1=RUN / LED2=STANDBY / LED3=ALARM sesuai status
@@ -595,7 +657,9 @@ void loop() {
     double vv = adsReadRaw() / ADS1220_FS * ADS1220_VREF * DIV_RATIO;
     adsWriteReg(0x00, arteri.reg0); delayMicroseconds(50);
     double va = adsReadRaw() / ADS1220_FS * ADS1220_VREF * DIV_RATIO;
-    Serial.printf("D,%lu,%.5f,%.5f\n", (unsigned long)millis(), vv, va);
+    char b[48];
+    snprintf(b, sizeof b, "D,%lu,%.5f,%.5f", (unsigned long)millis(), vv, va);
+    kirim(b);
     delay(5);
     return;
   }
@@ -620,15 +684,15 @@ void loop() {
 #if MODE_GUI
   // JSON untuk dashboard web. art = arteri (mmHg), ven = vena (mmHg).
   bool block = (lround(hVena.pMmhg) > venAlarm);   // sumbatan: vena lewat batas alarm GUI
-  Serial.print("{\"art\":");      Serial.print(hArteri.pMmhg, 0);
-  Serial.print(",\"ven\":");      Serial.print(hVena.pMmhg, 0);
-  Serial.print(",\"artRaw\":");   Serial.print(hArteri.pMmhgRaw, 0);
-  Serial.print(",\"venRaw\":");   Serial.print(hVena.pMmhgRaw, 0);
-  Serial.print(",\"rpm\":");      Serial.print(rpm, 0);
-  Serial.print(",\"flow\":");  Serial.print(flow, 0);
-  Serial.print(",\"limVen\":"); Serial.print(venAlarm);   // agar GUI bisa memastikan batasnya sama
-  Serial.print(",\"block\":"); Serial.print(block ? "true" : "false");
-  Serial.println("}");
+  // limVen dikirim agar GUI bisa memastikan batasnya sama
+  char b[200];
+  snprintf(b, sizeof b,
+           "{\"art\":%.0f,\"ven\":%.0f,\"artRaw\":%.0f,\"venRaw\":%.0f,"
+           "\"rpm\":%.0f,\"flow\":%.0f,\"limVen\":%d,\"block\":%s}",
+           (double)hArteri.pMmhg, (double)hVena.pMmhg, (double)hArteri.pMmhgRaw,
+           (double)hVena.pMmhgRaw, (double)rpm, (double)flow, venAlarm,
+           block ? "true" : "false");
+  kirim(b);   // USB + WiFi
 #else
   // Mode TES: cetak kedua kanal
   Serial.printf("%-7s %9.6f  %10.6f  %10.4f  %11.4f   %s\n",

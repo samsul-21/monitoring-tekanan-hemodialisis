@@ -29,6 +29,18 @@ export type EspSample = {
   block?: boolean; // deteksi sumbatan pipa
   limVen?: number; // batas alarm vena (mmHg) yang sedang dipakai firmware
   btn?: string; // event: "start" | "stop" | "emergency" | "reset" | "watchdog"
+  net?: EspNetInfo; // status WiFi ESP (balasan perintah 'N' / saat berubah)
+};
+
+/** Status WiFi ESP: "sta" = ikut router, "ap" = hotspot ESP sendiri. */
+export type EspNetInfo = {
+  mode: "sta" | "ap" | "connecting";
+  ssid: string;
+  ip: string;
+  host: string;
+  rssi: number;
+  clients: number;
+  saved: boolean; // ada WiFi router tersimpan
 };
 
 export type EspSerialHandle = {
@@ -160,7 +172,7 @@ export async function connectEsp(
         while ((nl = buffer.indexOf("\n")) >= 0) {
           const line = buffer.slice(0, nl).trim();
           buffer = buffer.slice(nl + 1);
-          if (!line) continue;
+          if (!line || line[0] !== "{") continue; // ACK / rekam mentah "D,..." → lewati
           try {
             const obj = JSON.parse(line) as EspSample;
             opts.onData(obj);

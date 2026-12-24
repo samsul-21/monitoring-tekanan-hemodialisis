@@ -8,7 +8,7 @@ Dibuat dengan Vite, React, dan Tailwind. Tampilan awalnya berasal dari templat F
 
 **https://samsul-21.github.io/monitoring-tekanan-hemodialisis/**
 
-Dibangun dan dipasang otomatis oleh GitHub Actions (`.github/workflows/pages.yml`) setiap ada *push* yang mengubah folder `gui/`. Koneksi ke ESP32-S3 tetap lewat kabel USB (Web Serial) di komputer yang membuka halaman; internet hanya dipakai untuk memuat tampilan.
+Dibangun dan dipasang otomatis oleh GitHub Actions (`.github/workflows/pages.yml`) setiap ada *push* yang mengubah folder `gui/`. Di versi ini koneksi ke ESP32-S3 hanya lewat kabel USB (Web Serial), karena browser memblokir koneksi WiFi `ws://` dari halaman HTTPS. Internet hanya dipakai untuk memuat tampilan.
 
 ## Menjalankan
 
@@ -21,6 +21,16 @@ npm run build      # hasil build ke folder dist/
 1. Buka alamat yang tampil di terminal dengan **Chrome atau Edge desktop**. Web Serial tidak tersedia di Firefox dan Safari.
 2. Tekan **Hubungkan ESP32**, lalu pilih port ESP32-S3.
 3. Tutup Serial Monitor atau program lain yang memakai port tersebut, karena satu port hanya bisa dipakai satu program.
+
+### Lewat WiFi
+
+GUI yang sama juga tertanam di firmware ESP:
+
+1. Sambungkan laptop/HP ke hotspot **`Hemodialisis-PA`** (password bawaan `hemodialisis`), atau ke WiFi router yang sama dengan ESP.
+2. Buka **http://192.168.4.1** (hotspot) atau **http://hemodialisis.local**. GUI langsung tersambung lewat WiFi dan menyambung ulang bila sempat putus.
+3. Panel **WiFi** di header menampilkan mode dan IP ESP, serta untuk menyimpan WiFi router dan mengganti password hotspot.
+
+Dari `npm run dev` (http://localhost) tombol **WiFi** juga bisa dipakai bila laptop satu jaringan dengan ESP.
 
 ## Tab
 
@@ -61,8 +71,9 @@ npm run build      # hasil build ke folder dist/
 | `V<0..255>` | Kecepatan pompa (PWM). Saat sesi dimulai GUI mengirim `V255`. |
 | `H` | *Heartbeat* |
 | `T<mmHg>;` | Batas alarm *venous* |
+| `W<ssid>\t<password>\n` / `A<password>\n` / `N` | Atur WiFi router / password hotspot / minta status jaringan |
 
-Pengaturan port dan pembacaan data ada di `src/app/lib/espSerial.ts` dan `src/app/lib/espContext.tsx`. Logika sesi, alarm, dan purge ada di `src/app/components/HemodialysisMonitor.tsx`.
+Jalur USB ada di `src/app/lib/espSerial.ts`, jalur WiFi di `src/app/lib/espWs.ts`, dan keduanya dikelola `src/app/lib/espContext.tsx`. Logika sesi, alarm, dan purge ada di `src/app/components/HemodialysisMonitor.tsx`.
 
 ## Struktur
 
@@ -70,6 +81,6 @@ Pengaturan port dan pembacaan data ada di `src/app/lib/espSerial.ts` dan `src/ap
 |---|---|
 | `src/app/App.tsx` | Tata letak, tab, dan tab Patient Monitoring |
 | `src/app/components/HemodialysisMonitor.tsx` | Tab Hemodialysis Monitor: sesi, alarm, grafik, purge |
-| `src/app/components/EspControls.tsx` | Tombol Hubungkan / Putuskan |
+| `src/app/components/EspControls.tsx` | Tombol USB / WiFi / Putuskan dan panel pengaturan WiFi |
 | `src/app/lib/` | Koneksi serial, konteks ESP dan sesi, bunyi alarm, pewaktu |
 | `firmware/esp32s3_hemodialisis/` | Firmware versi lama. Firmware yang dipakai ada di folder `firmware/` pada akar repo. |

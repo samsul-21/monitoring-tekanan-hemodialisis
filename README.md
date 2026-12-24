@@ -66,11 +66,29 @@ pio run -t upload        # board esp32-s3-devkitc-1
 | `H` | *Heartbeat* dari GUI |
 | `T<mmHg>;` | Batas alarm *venous* |
 | `X` | Mode rekam mentah ON/OFF: ±83 baris/detik `D,<ms>,<Vvena>,<Varteri>` (tegangan OUT sensor tanpa filter); JSON berhenti selama mode ini |
+| `W<ssid>\t<password>\n` | Simpan WiFi router lalu sambung; `W\n` = lupakan (pakai hotspot ESP) |
+| `A<password>\n` | Ganti password hotspot ESP (min. 8 karakter) |
+| `N` | Status jaringan → `{"net":{...}}` |
 | `?` | Status |
+
+### USB dan WiFi
+
+Data dan perintah sama di kedua jalur. Saat menyala, ESP mencoba WiFi router yang tersimpan selama 10 detik. Bila gagal atau belum diatur, ESP membuat hotspot sendiri:
+
+| | Hotspot ESP | Lewat router |
+|---|---|---|
+| Nama WiFi | `Hemodialisis-PA` (password bawaan `hemodialisis`) | WiFi yang disimpan dengan perintah `W` |
+| Alamat GUI | http://192.168.4.1 | http://hemodialisis.local atau IP dari router |
+
+- GUI tertanam di flash ESP dan disajikan oleh web server; data lewat WebSocket `ws://<alamat>/ws`.
+- Bila WiFi router putus lebih dari 20 detik, ESP pindah ke hotspot sendiri.
+- Pengaman *heartbeat* juga berlaku untuk WiFi: koneksi putus lebih dari 3 detik saat pompa jalan → pompa berhenti.
+- **Ganti password hotspot** (panel WiFi di GUI atau perintah `A`) sebelum alat dipakai di tempat umum, karena password bawaan tercantum di repo ini.
+- Setelah GUI diubah, tanam ulang ke firmware: `cd gui && npm run build`, lalu `cd firmware && python tools/embed_gui.py ../gui/dist`, kemudian upload ulang.
 
 ## GUI
 
-Versi *online* (otomatis diperbarui tiap ada perubahan di folder `gui/`): **https://samsul-21.github.io/monitoring-tekanan-hemodialisis/**. Buka dengan Chrome/Edge desktop; ESP32-S3 tetap disambung lewat kabel USB ke komputer yang membuka halaman.
+Versi *online* (otomatis diperbarui tiap ada perubahan di folder `gui/`): **https://samsul-21.github.io/monitoring-tekanan-hemodialisis/**. Buka dengan Chrome/Edge desktop dan sambungkan ESP32-S3 lewat kabel USB. Versi *online* ini tidak bisa memakai WiFi karena browser memblokir koneksi `ws://` dari halaman HTTPS; untuk WiFi buka GUI langsung dari ESP (lihat *USB dan WiFi*).
 
 ```bash
 cd gui
