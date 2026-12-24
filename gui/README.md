@@ -44,6 +44,7 @@ Dari `npm run dev` (http://localhost) tombol **WiFi** juga bisa dipakai bila lap
 - **Tekanan *real-time***: grafik menampilkan dua garis, yaitu sinyal setelah *Median Filter* (`artRaw`/`venRaw`, tipis) dan sinyal akhir setelah EWMA (`art`/`ven`, tebal). Filter dijalankan di firmware, dan GUI tidak memfilter ulang data dari ESP.
 - **Label sumber data**: setiap panel menampilkan **LIVE sensor** bila data berasal dari ESP, atau **Simulasi** bila GUI berjalan tanpa perangkat.
 - **Mode Purge**: menjalankan pompa di luar sesi untuk mengosongkan selang. Kecepatan 30–100 %, mode *pulse* (hentak nyala-mati), dan berhenti otomatis setelah durasi yang dipilih (bawaan 30 detik).
+- **Kendali pompa**: panel *Manual* (PWM 0–255, bisa diubah saat sesi) atau *PID* (setpoint tekanan *arterial*, Kp, Ki, Kd, batas PWM; parameter bisa diterapkan saat sesi). Garis setpoint tampil pada grafik *arterial*; PWM, mode, dan setpoint ikut tersimpan di CSV/PDF.
 - **Mode Uji PWM**: centang di panel Purge untuk menjalankan pompa pada PWM tertentu (0–255, bisa diubah saat berjalan, maks. 600 detik) sambil menampilkan tekanan *live* tanpa mode *pulse*.
 - **Sensor kecepatan**: `RPM_SENSOR_READY = false` di `src/app/lib/espSerial.ts`. Selama sensor belum dipasang, RPM dan laju alir ditampilkan "tidak diukur" dan kolomnya kosong saat ekspor.
 

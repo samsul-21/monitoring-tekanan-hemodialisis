@@ -30,6 +30,8 @@ export type EspSample = {
   limVen?: number; // batas alarm vena (mmHg) yang sedang dipakai firmware
   btn?: string; // event: "start" | "stop" | "emergency" | "reset" | "watchdog"
   net?: EspNetInfo; // status WiFi ESP (balasan perintah 'N' / saat berubah)
+  pwm?: number; // PWM pompa saat ini (0 bila pompa mati)
+  pid?: number; // 1 = kendali PID aktif di firmware
 };
 
 /** Status WiFi ESP: "sta" = ikut router, "ap" = hotspot ESP sendiri. */

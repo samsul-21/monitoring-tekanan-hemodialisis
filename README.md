@@ -69,6 +69,8 @@ pio run -t upload        # board esp32-s3-devkitc-1
 | `W<ssid>\t<password>\n` | Simpan WiFi router lalu sambung; `W\n` = lupakan (pakai hotspot ESP) |
 | `A<password>\n` | Ganti password hotspot ESP (min. 8 karakter) |
 | `N` | Status jaringan → `{"net":{...}}` |
+| `C<sp>,<Kp>,<Ki>,<Kd>,<min>,<max>;` | Kendali PID kecepatan pompa terhadap tekanan *arterial* (setpoint mmHg, batas PWM) |
+| `c` | Kembali ke PWM manual (perintah `V` juga mematikan PID) |
 | `?` | Status |
 
 ### USB dan WiFi

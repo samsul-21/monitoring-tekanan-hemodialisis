@@ -283,6 +283,36 @@ bool pumpOn    = false;
 #define PUMP_PWM   255   // 0..255 kecepatan motor A (255 = penuh). Default saat boot.
 uint8_t pumpPwm = PUMP_PWM;   // kecepatan aktif (bisa diatur GUI via 'V<nilai>')
 
+// ---------------------------------------------------------------------------
+//  Kendali PID kecepatan pompa (umpan balik: tekanan ARTERI terfilter, 10 Hz)
+//  Perintah 'C<sp>,<Kp>,<Ki>,<Kd>,<PWMmin>,<PWMmax>;'  → PID aktif
+//           'c'                                       → kembali manual
+//  Bawaan = manual. 'V' (PWM manual) juga mematikan PID.
+//  e = Parteri − setpoint  (e > 0: hisapan kurang negatif → PWM naik)
+// ---------------------------------------------------------------------------
+bool  pidOn  = false;
+float pidSp  = -80.0f;           // mmHg (negatif)
+float pidKp  = 1.0f, pidKi = 0.5f, pidKd = 0.0f;
+int   pidMin = 80,   pidMax = 255;
+float pidI   = 0.0f;             // suku integral (satuan PWM)
+float pidPrev = NAN;             // tekanan sebelumnya (suku D pada pengukuran)
+
+void pidReset(float awal) { pidI = constrain(awal, (float)pidMin, (float)pidMax); pidPrev = NAN; }
+
+void pidStep(float p, float dt) {
+  float e = p - pidSp;
+  float d = isnan(pidPrev) ? 0.0f : (p - pidPrev) / dt;
+  pidPrev = p;
+  float u0 = pidKp * e + pidI + pidKd * d;
+  // anti-windup: integral berhenti bila keluaran sudah jenuh ke arah yang sama
+  bool jenuhAtas = (u0 >= pidMax && e > 0), jenuhBawah = (u0 <= pidMin && e < 0);
+  if (!jenuhAtas && !jenuhBawah) pidI += pidKi * e * dt;
+  pidI = constrain(pidI, (float)pidMin, (float)pidMax);
+  float u = constrain(pidKp * e + pidI + pidKd * d, (float)pidMin, (float)pidMax);
+  pumpPwm = (uint8_t)lroundf(u);
+  analogWrite(PIN_ENA, pumpPwm);
+}
+
 // Batas alarm vena (mmHg) untuk deteksi sumbatan. Mengikuti setelan GUI ('T').
 #define VEN_ALARM_DEFAULT 250
 int venAlarm = VEN_ALARM_DEFAULT;
@@ -340,6 +370,7 @@ void setPump(bool on) {
   pumpOn = on;
   if (on) {
     setRelay(true);                  // beri daya 12V dulu
+    if (pidOn) { pumpPwm = pidMin; pidReset(pidMin); }   // PID mulai pelan dari PWM minimum
     digitalWrite(PIN_IN1, HIGH);
     digitalWrite(PIN_IN2, LOW);
     analogWrite(PIN_ENA, pumpPwm);
@@ -410,6 +441,7 @@ float bacaRpm() {
      'W' atur WiFi: "W<ssid>\t<password>\n"; "W\n" = lupakan (pakai hotspot ESP)
      'A' password hotspot ESP: "A<password min 8>\n"
      'N' status jaringan → {"net":{...}}
+     'C' PID aktif: "C<sp>,<Kp>,<Ki>,<Kd>,<PWMmin>,<PWMmax>;"   'c' kembali manual
      '?' cetak status      (balasan diawali "ACK,")                           */
 bool rekamRaw = false;   // mode rekam mentah (perintah 'X')
 
@@ -430,9 +462,26 @@ void terapkanV(Parser &p) {
     p.buf[p.n] = '\0';
     int v = constrain(atoi(p.buf), 0, 255);
     pumpPwm = (uint8_t)v;
+    pidOn = false;                               // PWM manual → PID mati
     if (pumpOn) analogWrite(PIN_ENA, pumpPwm);   // terapkan langsung bila pompa jalan
   }
   p.st = 0; p.n = 0;
+}
+
+// 'C<sp>,<Kp>,<Ki>,<Kd>,<PWMmin>,<PWMmax>;' → aktifkan PID. Nilai tak valid → diabaikan.
+void terapkanC(Parser &p) {
+  p.buf[p.n] = '\0';
+  float v[6]; int k = 0; char *q = p.buf;
+  while (k < 6 && *q) { char *e; v[k] = strtof(q, &e); if (e == q) break; k++; q = (*e == ',') ? e + 1 : e; }
+  p.st = 0; p.n = 0;
+  if (k != 6 || v[0] > 0 || v[0] < -700 || v[1] < 0 || v[2] < 0 || v[3] < 0 ||
+      v[4] < 0 || v[5] > 255 || v[4] >= v[5]) { kirim("ACK,pid=ditolak"); return; }
+  bool baru = !pidOn;
+  pidSp = v[0]; pidKp = v[1]; pidKi = v[2]; pidKd = v[3];
+  pidMin = (int)v[4]; pidMax = (int)v[5];
+  pidOn = true;
+  if (baru) pidReset(pumpOn ? pumpPwm : pidMin);   // bumpless: mulai dari PWM sekarang
+  if (pumpOn) analogWrite(PIN_ENA, pumpPwm = constrain(pumpPwm, pidMin, pidMax));
 }
 
 void terapkanTeks(Parser &p) {   // perintah W / A (diakhiri newline)
@@ -461,10 +510,13 @@ void perintahTunggal(char c) {
     case 'H': hbAktif = true; tHb = millis(); break;
     case 'X': rekamRaw = !rekamRaw; streaming = false; break;
     case 'N': kirimNet(); break;
+    case 'c': pidOn = false; break;              // kembali ke PWM manual
     case '?': {
-      char b[160];
-      snprintf(b, sizeof b, "ACK,stream=%d,pump=%d,buzzer=%d,relay=%d,pwm=%d,limVen=%d,hb=%d",
-               streaming, pumpOn, buzzerOn, relayOn, pumpPwm, venAlarm, hbAktif);
+      char b[240];
+      snprintf(b, sizeof b, "ACK,stream=%d,pump=%d,buzzer=%d,relay=%d,pwm=%d,limVen=%d,hb=%d,"
+               "pid=%d,sp=%.0f,kp=%.3f,ki=%.3f,kd=%.3f,min=%d,max=%d",
+               streaming, pumpOn, buzzerOn, relayOn, pumpPwm, venAlarm, hbAktif,
+               pidOn, pidSp, pidKp, pidKi, pidKd, pidMin, pidMax);
       kirim(b);
       break;
     }
@@ -527,12 +579,16 @@ void prosesByte(Parser &p, char c) {
       }
       p.st = 0; p.n = 0;                    // format salah → abaikan, proses c
       break;
+    case 'C':
+      if (c == ';') { terapkanC(p); return; }
+      if (p.n < sizeof(p.buf) - 1) p.buf[p.n++] = c;
+      return;
     case 'W': case 'A':
       if (c == '\n' || c == '\r') { terapkanTeks(p); return; }
       if (p.n < sizeof(p.buf) - 1) p.buf[p.n++] = c;
       return;
   }
-  if (c == 'V' || c == 'T' || c == 'W' || c == 'A') { p.st = c; p.n = 0; return; }
+  if (c == 'V' || c == 'T' || c == 'W' || c == 'A' || c == 'C') { p.st = c; p.n = 0; return; }
   perintahTunggal(c);
 }
 
@@ -544,7 +600,7 @@ void tutupParser(Parser &p) {
 
 void handleSerial() {
   while (Serial.available()) prosesByte(pUsb, (char)Serial.read());
-  if (pUsb.st && millis() - pUsb.t > (pUsb.st == 'W' || pUsb.st == 'A' ? 500u : 30u))
+  if (pUsb.st && millis() - pUsb.t > (pUsb.st == 'W' || pUsb.st == 'A' || pUsb.st == 'C' ? 500u : 30u))
     tutupParser(pUsb);
 
   char c;
@@ -675,8 +731,14 @@ void loop() {
   if (millis() - tSampel < PERIODE) { delay(2); return; }
   tSampel = millis();
 
+  static uint32_t tPid = 0;
+  float dtPid = tPid ? (millis() - tPid) / 1000.0f : PERIODE / 1000.0f;
+  tPid = millis();
+
   Hasil hVena   = ukur(vena);
   Hasil hArteri = ukur(arteri);
+
+  if (pidOn && pumpOn) pidStep((float)hArteri.pMmhg, dtPid);   // kendali PID 10 Hz
 
   float rpm  = bacaRpm();
   float flow = rpm * ML_PER_REV;
@@ -688,10 +750,10 @@ void loop() {
   char b[200];
   snprintf(b, sizeof b,
            "{\"art\":%.0f,\"ven\":%.0f,\"artRaw\":%.0f,\"venRaw\":%.0f,"
-           "\"rpm\":%.0f,\"flow\":%.0f,\"limVen\":%d,\"block\":%s}",
+           "\"rpm\":%.0f,\"flow\":%.0f,\"limVen\":%d,\"block\":%s,\"pwm\":%d,\"pid\":%d}",
            (double)hArteri.pMmhg, (double)hVena.pMmhg, (double)hArteri.pMmhgRaw,
            (double)hVena.pMmhgRaw, (double)rpm, (double)flow, venAlarm,
-           block ? "true" : "false");
+           block ? "true" : "false", pumpOn ? pumpPwm : 0, pidOn ? 1 : 0);
   kirim(b);   // USB + WiFi
 #else
   // Mode TES: cetak kedua kanal

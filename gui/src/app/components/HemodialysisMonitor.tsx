@@ -95,12 +95,40 @@ type Sample = {
   rpm: number | null; // null = tidak diukur
   flow: number | null;
   block: boolean;
+  pwm?: number | null; // PWM pompa dari firmware
+  pumpMode?: string; // "Manual" | "PID"
 };
 
 type LogType = "ok" | "warn" | "err" | "info" | "emg";
 type LogLine = { type: LogType; ts: string; msg: string };
 
 type BannerType = "idle" | "ok" | "emg" | "done";
+
+
+/* ── Kendali PID pompa (dijalankan firmware; umpan balik tekanan ARTERI) ── */
+type PidParams = { sp: number; kp: number; ki: number; kd: number; min: number; max: number };
+const DEFAULT_PID: PidParams = { sp: -80, kp: 1, ki: 0.5, kd: 0, min: 80, max: 255 };
+const PID_KEY = "hdPidParams";
+function loadPid(): PidParams {
+  try {
+    const j = JSON.parse(localStorage.getItem(PID_KEY) || "null");
+    if (j && typeof j.sp === "number") return { ...DEFAULT_PID, ...j };
+  } catch {
+    /* noop */
+  }
+  return DEFAULT_PID;
+}
+const pidCommand = (p: PidParams) => `C${p.sp},${p.kp},${p.ki},${p.kd},${p.min},${p.max};`;
+const pidSummary = (p: PidParams) =>
+  `PID setpoint ${p.sp} mmHg, Kp ${p.kp}, Ki ${p.ki}, Kd ${p.kd}, PWM ${p.min}-${p.max}`;
+function pidError(p: PidParams, artAlarm: number): string | null {
+  if ([p.sp, p.kp, p.ki, p.kd, p.min, p.max].some((v) => !Number.isFinite(v))) return "Parameter PID harus berupa angka.";
+  if (p.sp >= 0) return "Setpoint arteri harus negatif (mmHg).";
+  if (p.sp <= artAlarm + 10) return `Setpoint harus di atas batas alarm arteri (${artAlarm}) minimal 10 mmHg.`;
+  if (p.kp < 0 || p.ki < 0 || p.kd < 0) return "Kp, Ki, dan Kd tidak boleh negatif.";
+  if (p.min < 0 || p.max > 255 || p.min >= p.max) return "Batas PWM harus 0 ≤ min < max ≤ 255.";
+  return null;
+}
 
 const rpmToFlow = (rpm: number) => rpm * ML_PER_REV;
 const fmtSigned = (v: number) => (v > 0 ? "+" : "") + v;
@@ -141,6 +169,30 @@ export function HemodialysisMonitor() {
   const [purgePulse, setPurgePulse] = useState(true); // hentak ON/OFF (lebih bersih)
   const [purgeDuration, setPurgeDuration] = useState(30); // detik, auto-stop purge
   const [pwmTest, setPwmTest] = useState(false); // Mode Uji PWM: purge + tekanan live ditampilkan
+  const [pumpMode, setPumpMode] = useState<"manual" | "pid">("manual"); // bawaan manual
+  const [pid, setPidState] = useState<PidParams>(loadPid);
+  const pidRef = useRef(pid);
+  pidRef.current = pid;
+  const [manualPwm, setManualPwmState] = useState<number>(() => {
+    const v = Number(localStorage.getItem("hdManualPwm"));
+    return Number.isFinite(v) && v >= 0 && v <= 255 && localStorage.getItem("hdManualPwm") !== null ? v : 255;
+  });
+  const setManualPwm = (v: number) => {
+    setManualPwmState(v);
+    try {
+      localStorage.setItem("hdManualPwm", String(v));
+    } catch {
+      /* noop */
+    }
+  };
+  const setPid = (p: PidParams) => {
+    setPidState(p);
+    try {
+      localStorage.setItem(PID_KEY, JSON.stringify(p));
+    } catch {
+      /* noop */
+    }
+  };
 
   /* ── Data tampilan ── */
   const [artData, setArtData] = useState(
@@ -370,6 +422,14 @@ export function HemodialysisMonitor() {
 
   /* ── Start ── */
   function startSession() {
+    const usePid = pumpMode === "pid" && espConnectedRef.current;
+    if (usePid) {
+      const err = pidError(pid, params.artAlarm);
+      if (err) {
+        addLog("warn", `PID belum valid: ${err}`);
+        return;
+      }
+    }
     // Bila sempat purge, hentikan dulu (bersihkan timer pengaman).
     if (purging || purgeTimer.current) stopPurge();
     // Hardware: mulai stream, kembalikan pompa ke kecepatan penuh, nyalakan
@@ -380,7 +440,13 @@ export function HemodialysisMonitor() {
     limitWarned.current = false;
     espSend("T" + params.venAlarm + ";"); // batas sumbatan firmware = Alarm Ven
     espSend("1");
-    espSend("V255");
+    if (usePid) {
+      espSend(pidCommand(pid)); // PID aktif; firmware memulai pompa dari PWM minimum
+      addLog("info", `Kendali ${pidSummary(pid)}.`);
+    } else {
+      espSend("V" + manualPwm); // manual (juga mematikan PID di firmware)
+      if (espConnectedRef.current) addLog("info", `Kendali manual PWM ${manualPwm}.`);
+    }
     espSend("H"); // aktifkan pengaman putus-koneksi di firmware
     espSend("K");
     espSend("b");
@@ -406,6 +472,7 @@ export function HemodialysisMonitor() {
       artAlarm: params.artAlarm,
       venAlarm: params.venAlarm,
       mlPerRev: ML_PER_REV,
+      pumpCtl: usePid ? pidSummary(pid) : `Manual PWM ${manualPwm}`,
     };
     alarmActive.current = false;
     blockageActive.current = false;
@@ -736,6 +803,9 @@ export function HemodialysisMonitor() {
             ? typeof esp.flow === "number" ? Math.round(esp.flow) : null
             : Math.round(rpmToFlow(PUMP_RPM)),
         block: esp ? !!esp.block : blockageActive.current,
+        pwm: esp ? esp.pwm ?? null : null,
+        pumpMode: esp ? (esp.pid ? "PID" : "Manual") : "Simulasi",
+        sp: esp && esp.pid ? pidRef.current.sp : null,
       };
       lastSample.current = s;
       if (t % 5 === 0) setMetrics(s);
@@ -980,6 +1050,7 @@ export function HemodialysisMonitor() {
           min={running && metrics ? artWin.min : 0}
           raw={running && metrics ? metrics.artRaw : 0}
           signed={false}
+          setpoint={running && pumpMode === "pid" && hwSession.current ? pid.sp : null}
           live={espLive} lost={emergency && hwSession.current && !espLive}
         />
         <SignalPanel
@@ -1098,6 +1169,32 @@ export function HemodialysisMonitor() {
                 EMG
               </Button>
             </div>
+            {!emergency && (
+              <PidBox
+                mode={pumpMode}
+                setMode={setPumpMode}
+                pid={pid}
+                setPid={setPid}
+                running={running}
+                connected={espConnected}
+                pwmNow={metrics?.pwm}
+                artAlarm={params.artAlarm}
+                manualPwm={manualPwm}
+                setManualPwm={(v) => {
+                  setManualPwm(v);
+                  if (running && pumpMode === "manual" && hwSession.current) {
+                    espSend("V" + v);
+                    addLog("info", `PWM manual diubah → ${v}`);
+                  }
+                }}
+                onApply={(p) => {
+                  if (pumpMode === "pid" && hwSession.current) {
+                    espSend(pidCommand(p));
+                    addLog("info", `Parameter PID diubah: ${pidSummary(p)}.`);
+                  }
+                }}
+              />
+            )}
             {!running && !emergency && (
               <div className="pt-1 space-y-2">
                 {/* Kecepatan pompa */}
@@ -1357,6 +1454,7 @@ function SignalPanel({
   raw,
   signed,
   live, lost,
+  setpoint,
 }: {
   title: string;
   color: string;
@@ -1371,6 +1469,7 @@ function SignalPanel({
   raw: number | null;
   signed: boolean;
   live?: boolean; lost?: boolean;
+  setpoint?: number | null;
 }) {
   const fmt = (n: number | null) =>
     n === null ? "—" : signed ? fmtSigned(n) : String(n);
@@ -1455,6 +1554,15 @@ function SignalPanel({
                   }}
                 />
                 <ReferenceLine y={0} stroke="#94a3b8" strokeDasharray="4 2" strokeWidth={1} />
+                {setpoint != null && (
+                  <ReferenceLine
+                    y={setpoint}
+                    stroke="#8b5cf6"
+                    strokeDasharray="6 3"
+                    strokeWidth={1.5}
+                    label={{ value: `SP ${setpoint}`, position: "right", fontSize: 9, fill: "#8b5cf6" }}
+                  />
+                )}
                 <Line
                   type="monotone"
                   dataKey="raw"
@@ -1484,6 +1592,121 @@ function SignalPanel({
 }
 
 /* ── Input threshold kecil ── */
+/* Panel mode kendali pompa: Manual (PWM 255) atau PID tekanan arteri. */
+function PidBox({
+  mode, setMode, pid, setPid, running, connected, pwmNow, artAlarm, onApply, manualPwm, setManualPwm,
+}: {
+  mode: "manual" | "pid";
+  setMode: (m: "manual" | "pid") => void;
+  pid: PidParams;
+  setPid: (p: PidParams) => void;
+  running: boolean;
+  connected: boolean;
+  pwmNow: number | null | undefined;
+  artAlarm: number;
+  onApply: (p: PidParams) => void;
+  manualPwm: number;
+  setManualPwm: (v: number) => void;
+}) {
+  const [draft, setDraft] = useState(pid);
+  const [pwmDraft, setPwmDraft] = useState(manualPwm);
+  useEffect(() => setPwmDraft(manualPwm), [manualPwm]);
+  useEffect(() => setDraft(pid), [pid]);
+  const err = pidError(draft, artAlarm);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(pid);
+  const field = (k: keyof PidParams, label: string, step: number) => (
+    <label className="flex flex-col gap-0.5">
+      <span className="text-[10px] text-gray-400">{label}</span>
+      <input
+        type="number"
+        step={step}
+        value={draft[k]}
+        onChange={(e) => setDraft({ ...draft, [k]: parseFloat(e.target.value) })}
+        className="w-full text-right border border-violet-200 rounded px-1 py-0.5 text-xs"
+      />
+    </label>
+  );
+  return (
+    <div className="rounded-md border border-violet-100 bg-violet-50/40 p-2 space-y-2">
+      <div className="flex items-center justify-between text-xs">
+        <span className="flex items-center gap-1 text-violet-700 font-medium">
+          <SlidersHorizontal className="w-3 h-3" />
+          Kendali pompa
+        </span>
+        <div className="flex rounded border border-violet-200 overflow-hidden">
+          {(["manual", "pid"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              disabled={running}
+              onClick={() => setMode(m)}
+              className={`px-2 py-0.5 text-[11px] disabled:opacity-60 ${
+                mode === m ? "bg-violet-500 text-white" : "bg-white text-violet-600"
+              }`}
+            >
+              {m === "manual" ? "Manual" : "PID"}
+            </button>
+          ))}
+        </div>
+      </div>
+      {mode === "manual" ? (
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-gray-500">PWM manual (Start &amp; selama sesi)</span>
+            <span className="font-semibold text-violet-700">
+              PWM {pwmDraft} · {Math.round((pwmDraft / 255) * 100)}%
+            </span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={255}
+            step={1}
+            value={pwmDraft}
+            onChange={(e) => setPwmDraft(Number(e.target.value))}
+            onMouseUp={() => setManualPwm(pwmDraft)}
+            onTouchEnd={() => setManualPwm(pwmDraft)}
+            onKeyUp={() => setManualPwm(pwmDraft)}
+            className="w-full accent-violet-500 cursor-pointer"
+          />
+          <p className="text-[11px] text-gray-500">
+            {running ? <>PWM aktual: <b className="text-violet-700">{pwmNow ?? "—"}</b> · geser untuk mengubah saat sesi berjalan</> : "Kecepatan tetap tanpa umpan balik (open-loop)."}
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-3 gap-1">
+            {field("sp", "Setpoint arteri (mmHg)", 5)}
+            {field("kp", "Kp (PWM/mmHg)", 0.1)}
+            {field("ki", "Ki (PWM/mmHg·s)", 0.05)}
+            {field("kd", "Kd (PWM·s/mmHg)", 0.05)}
+            {field("min", "PWM min", 5)}
+            {field("max", "PWM max", 5)}
+          </div>
+          {err && <p className="text-[11px] text-red-600">{err}</p>}
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-gray-500">
+              {running ? <>PWM aktual: <b className="text-violet-700">{pwmNow ?? "—"}</b></> : "Umpan balik: tekanan arteri (EWMA, 10 Hz)"}
+            </span>
+            <Button
+              size="sm"
+              disabled={!!err || !dirty}
+              onClick={() => {
+                setPid(draft);
+                if (running) onApply(draft);
+              }}
+              className="h-6 px-2 text-[11px] bg-violet-500 hover:bg-violet-600 text-white"
+            >
+              {running ? "Terapkan" : "Simpan"}
+            </Button>
+          </div>
+          {!connected && <p className="text-[11px] text-amber-600">PID hanya berjalan dengan ESP tersambung (tidak pada mode simulasi).</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
 function ThField({
   label,
   value,

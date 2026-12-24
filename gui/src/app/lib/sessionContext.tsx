@@ -27,6 +27,9 @@ export type ResultRow = {
   venRaw: number;
   rpm: number | null; // null = tidak diukur
   flow: number | null;
+  pwm?: number | null; // PWM pompa dari firmware
+  pumpMode?: string; // "Manual" | "PID"
+  sp?: number | null; // setpoint PID saat itu (mmHg)
   status: string;
 };
 
@@ -40,6 +43,7 @@ export type SessionMeta = {
   artAlarm: number;
   venAlarm: number;
   mlPerRev: number;
+  pumpCtl?: string; // ringkasan kendali pompa (manual / parameter PID)
 };
 
 const defaultMeta: SessionMeta = {
@@ -150,19 +154,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       ["Alarm Arteri (mmHg)", `< ${m.artAlarm}`],
       ["Alarm Vena (mmHg)", `> ${m.venAlarm}`],
       ["Kalibrasi pompa (mL/putaran)", m.mlPerRev],
+      ["Kendali pompa", m.pumpCtl ?? "Manual PWM 255"],
       ["Jumlah baris data", rows.length],
       [],
     ];
     const header = [
       "Jam", "Detik", "Arteri EWMA (mmHg)", "Arteri Median", "Arteri Raw ADC",
-      "Vena EWMA (mmHg)", "Vena Median", "Vena Raw ADC", "RPM", "Flow (mL/min)", "Status",
+      "Vena EWMA (mmHg)", "Vena Median", "Vena Raw ADC", "RPM", "Flow (mL/min)", "PWM", "Mode Pompa", "Setpoint PID (mmHg)", "Status",
     ];
     const out = ["sep=,"];
     meta.forEach((r) => out.push(r.map(csvCell).join(D)));
     out.push(header.map(csvCell).join(D));
     rows.forEach((r) =>
       out.push(
-        [r.clock, r.t, r.art, r.artMed, r.artRaw, r.ven, r.venMed, r.venRaw, r.rpm ?? "", r.flow ?? "", r.status]
+        [r.clock, r.t, r.art, r.artMed, r.artRaw, r.ven, r.venMed, r.venRaw, r.rpm ?? "", r.flow ?? "", r.pwm ?? "", r.pumpMode ?? "", r.sp ?? "", r.status]
           .map(csvCell)
           .join(D),
       ),
@@ -189,7 +194,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const bodyRows = sampled
       .map(
         (r) =>
-          `<tr><td>${r.clock}</td><td>${r.t}</td><td>${r.art}</td><td>${r.ven}</td><td>${r.rpm ?? "-"}</td><td>${r.flow ?? "-"}</td><td>${r.status}</td></tr>`,
+          `<tr><td>${r.clock}</td><td>${r.t}</td><td>${r.art}</td><td>${r.ven}</td><td>${r.pwm ?? "-"}</td><td>${r.sp ?? "-"}</td><td>${r.rpm ?? "-"}</td><td>${r.flow ?? "-"}</td><td>${r.status}</td></tr>`,
       )
       .join("");
 
@@ -221,6 +226,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     <div><span class="lbl">Durasi diset:</span> ${m.durationMin} menit</div>
     <div><span class="lbl">Jumlah data:</span> ${s.n} baris</div>
     <div><span class="lbl">Kejadian alarm:</span> ${s.alarms}</div>
+    <div style="grid-column:1/-1"><span class="lbl">Kendali pompa:</span> ${m.pumpCtl ?? "Manual PWM 255"}</div>
   </div>
   <div class="cards">
     <div class="card"><h3>Tekanan Arteri (mmHg)</h3>min ${f(s.art.min)} · rata ${f(s.art.avg)} · maks ${f(s.art.max)}</div>
@@ -228,7 +234,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     <div class="card"><h3>Pompa</h3>${rows.some((r) => r.rpm != null) ? `RPM rata ${f(s.rpm.avg)} · Flow rata ${f(s.flow.avg)} mL/min` : "RPM dan laju alir tidak diukur"}</div>
   </div>
   <table>
-    <thead><tr><th>Jam</th><th>Detik</th><th>Arteri</th><th>Vena</th><th>RPM</th><th>Flow</th><th>Status</th></tr></thead>
+    <thead><tr><th>Jam</th><th>Detik</th><th>Arteri</th><th>Vena</th><th>PWM</th><th>Setpoint</th><th>RPM</th><th>Flow</th><th>Status</th></tr></thead>
     <tbody>${bodyRows}</tbody>
   </table>
   <p class="foot">Menampilkan ${sampled.length} dari ${rows.length} sampel (disampling). Ambang Arteri alarm &lt; ${m.artAlarm} mmHg · Vena alarm &gt; ${m.venAlarm} mmHg.</p>

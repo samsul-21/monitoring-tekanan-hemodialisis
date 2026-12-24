@@ -178,6 +178,9 @@ Firmware mengirim JSON 10×/detik, cocok dengan parser GUI (`espSerial.ts`):
 - `rpm` / `flow` = 0 selama sensor kecepatan belum dipasang.
 - `limVen` = batas alarm vena yang sedang berlaku (diatur GUI dengan `T<mmHg>;`).
 - `block` = `true` bila tekanan vena melewati `limVen` (GUI yang menghentikan pompa).
+- `pwm` = PWM pompa saat ini (0 bila pompa mati), `pid` = 1 bila kendali PID aktif.
+
+**Kendali PID** (bawaan mati): `C<sp>,<Kp>,<Ki>,<Kd>,<PWMmin>,<PWMmax>;` mengatur PWM pompa agar tekanan *arterial* terfilter mengikuti setpoint (10 Hz, *anti-windup*, pompa mulai dari PWM minimum). `c` atau `V<pwm>` mengembalikan ke manual. Alarm, *heartbeat*, dan tombol tetap berlaku.
 
 Perintah `X` mengaktifkan/mematikan **mode rekam mentah**: JSON berhenti, firmware mengirim ±83 baris/detik `D,<ms>,<Vvena>,<Varteri>` (tegangan OUT sensor, 1 konversi per kanal, tanpa median/EWMA). Pengaman *heartbeat* dan tombol tetap aktif. Dipakai untuk merekam data mentah pengujian.
 
