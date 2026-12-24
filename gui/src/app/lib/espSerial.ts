@@ -32,6 +32,7 @@ export type EspSample = {
   net?: EspNetInfo; // status WiFi ESP (balasan perintah 'N' / saat berubah)
   pwm?: number; // PWM pompa saat ini (0 bila pompa mati)
   pid?: number; // 1 = kendali PID aktif di firmware
+  sp?: number; // setpoint PID aktif di firmware (mmHg)
 };
 
 /** Status WiFi ESP: "sta" = ikut router, "ap" = hotspot ESP sendiri. */

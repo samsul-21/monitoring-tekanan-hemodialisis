@@ -750,10 +750,10 @@ void loop() {
   char b[200];
   snprintf(b, sizeof b,
            "{\"art\":%.0f,\"ven\":%.0f,\"artRaw\":%.0f,\"venRaw\":%.0f,"
-           "\"rpm\":%.0f,\"flow\":%.0f,\"limVen\":%d,\"block\":%s,\"pwm\":%d,\"pid\":%d}",
+           "\"rpm\":%.0f,\"flow\":%.0f,\"limVen\":%d,\"block\":%s,\"pwm\":%d,\"pid\":%d,\"sp\":%.0f}",
            (double)hArteri.pMmhg, (double)hVena.pMmhg, (double)hArteri.pMmhgRaw,
            (double)hVena.pMmhgRaw, (double)rpm, (double)flow, venAlarm,
-           block ? "true" : "false", pumpOn ? pumpPwm : 0, pidOn ? 1 : 0);
+           block ? "true" : "false", pumpOn ? pumpPwm : 0, pidOn ? 1 : 0, (double)pidSp);
   kirim(b);   // USB + WiFi
 #else
   // Mode TES: cetak kedua kanal

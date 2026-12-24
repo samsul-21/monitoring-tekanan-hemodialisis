@@ -97,6 +97,7 @@ type Sample = {
   block: boolean;
   pwm?: number | null; // PWM pompa dari firmware
   pumpMode?: string; // "Manual" | "PID"
+  sp?: number | null; // setpoint aktif di firmware (mmHg)
 };
 
 type LogType = "ok" | "warn" | "err" | "info" | "emg";
@@ -805,7 +806,7 @@ export function HemodialysisMonitor() {
         block: esp ? !!esp.block : blockageActive.current,
         pwm: esp ? esp.pwm ?? null : null,
         pumpMode: esp ? (esp.pid ? "PID" : "Manual") : "Simulasi",
-        sp: esp && esp.pid ? pidRef.current.sp : null,
+        sp: esp && esp.pid ? (typeof esp.sp === "number" ? esp.sp : pidRef.current.sp) : null,
       };
       lastSample.current = s;
       if (t % 5 === 0) setMetrics(s);
@@ -1178,6 +1179,7 @@ export function HemodialysisMonitor() {
                 running={running}
                 connected={espConnected}
                 pwmNow={metrics?.pwm}
+                spActive={metrics?.sp}
                 artAlarm={params.artAlarm}
                 manualPwm={manualPwm}
                 setManualPwm={(v) => {
@@ -1594,7 +1596,7 @@ function SignalPanel({
 /* ── Input threshold kecil ── */
 /* Panel mode kendali pompa: Manual (PWM 255) atau PID tekanan arteri. */
 function PidBox({
-  mode, setMode, pid, setPid, running, connected, pwmNow, artAlarm, onApply, manualPwm, setManualPwm,
+  mode, setMode, pid, setPid, running, connected, pwmNow, spActive, artAlarm, onApply, manualPwm, setManualPwm,
 }: {
   mode: "manual" | "pid";
   setMode: (m: "manual" | "pid") => void;
@@ -1603,6 +1605,7 @@ function PidBox({
   running: boolean;
   connected: boolean;
   pwmNow: number | null | undefined;
+  spActive: number | null | undefined; // setpoint yang dilaporkan firmware
   artAlarm: number;
   onApply: (p: PidParams) => void;
   manualPwm: number;
@@ -1614,15 +1617,34 @@ function PidBox({
   useEffect(() => setDraft(pid), [pid]);
   const err = pidError(draft, artAlarm);
   const dirty = JSON.stringify(draft) !== JSON.stringify(pid);
+
+  const apply = (d: PidParams) => {
+    if (pidError(d, artAlarm)) return;
+    setPid(d);
+    if (running) onApply(d);
+  };
+  const change = (k: keyof PidParams, raw: string) => {
+    let v = parseFloat(raw);
+    if (k === "sp" && v > 0) v = -v; // setpoint arteri selalu negatif: ketik 50 → −50
+    const d = { ...draft, [k]: v };
+    setDraft(d);
+    // Sebelum Start: langsung tersimpan. Saat sesi: tunggu Terapkan / Enter.
+    if (!running && !pidError(d, artAlarm)) setPid(d);
+  };
   const field = (k: keyof PidParams, label: string, step: number) => (
     <label className="flex flex-col gap-0.5">
       <span className="text-[10px] text-gray-400">{label}</span>
       <input
         type="number"
         step={step}
-        value={draft[k]}
-        onChange={(e) => setDraft({ ...draft, [k]: parseFloat(e.target.value) })}
-        className="w-full text-right border border-violet-200 rounded px-1 py-0.5 text-xs"
+        value={Number.isFinite(draft[k]) ? draft[k] : ""}
+        onChange={(e) => change(k, e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && running) apply(draft);
+        }}
+        className={`w-full text-right border rounded px-1 py-0.5 text-xs ${
+          running && draft[k] !== pid[k] ? "border-amber-400 bg-amber-50" : "border-violet-200"
+        }`}
       />
     </label>
   );
@@ -1663,14 +1685,18 @@ function PidBox({
             max={255}
             step={1}
             value={pwmDraft}
-            onChange={(e) => setPwmDraft(Number(e.target.value))}
-            onMouseUp={() => setManualPwm(pwmDraft)}
-            onTouchEnd={() => setManualPwm(pwmDraft)}
-            onKeyUp={() => setManualPwm(pwmDraft)}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              setPwmDraft(v);
+              if (!running) setManualPwm(v); // sebelum Start langsung tersimpan
+            }}
+            onMouseUp={() => running && setManualPwm(pwmDraft)}
+            onTouchEnd={() => running && setManualPwm(pwmDraft)}
+            onKeyUp={() => running && setManualPwm(pwmDraft)}
             className="w-full accent-violet-500 cursor-pointer"
           />
           <p className="text-[11px] text-gray-500">
-            {running ? <>PWM aktual: <b className="text-violet-700">{pwmNow ?? "—"}</b> · geser untuk mengubah saat sesi berjalan</> : "Kecepatan tetap tanpa umpan balik (open-loop)."}
+            {running ? <>PWM aktual: <b className="text-violet-700">{pwmNow ?? "—"}</b> · lepas geseran untuk mengirim</> : "Kecepatan tetap tanpa umpan balik (open-loop)."}
           </p>
         </div>
       ) : (
@@ -1684,22 +1710,33 @@ function PidBox({
             {field("max", "PWM max", 5)}
           </div>
           {err && <p className="text-[11px] text-red-600">{err}</p>}
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-gray-500">
-              {running ? <>PWM aktual: <b className="text-violet-700">{pwmNow ?? "—"}</b></> : "Umpan balik: tekanan arteri (EWMA, 10 Hz)"}
-            </span>
-            <Button
-              size="sm"
-              disabled={!!err || !dirty}
-              onClick={() => {
-                setPid(draft);
-                if (running) onApply(draft);
-              }}
-              className="h-6 px-2 text-[11px] bg-violet-500 hover:bg-violet-600 text-white"
-            >
-              {running ? "Terapkan" : "Simpan"}
-            </Button>
-          </div>
+          {running ? (
+            <>
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-gray-500">
+                  Aktif di ESP: SP <b className="text-violet-700">{spActive ?? "—"}</b> mmHg · PWM{" "}
+                  <b className="text-violet-700">{pwmNow ?? "—"}</b>
+                </span>
+                <Button
+                  size="sm"
+                  disabled={!!err || !dirty}
+                  onClick={() => apply(draft)}
+                  className="h-6 px-2 text-[11px] bg-violet-500 hover:bg-violet-600 text-white"
+                >
+                  Terapkan
+                </Button>
+              </div>
+              {dirty && !err && (
+                <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-1">
+                  Perubahan belum dikirim — tekan <b>Terapkan</b> atau Enter.
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-[11px] text-gray-500">
+              Tersimpan otomatis. Umpan balik: tekanan arteri (EWMA, 10 Hz). Setpoint bisa diketik tanpa tanda minus.
+            </p>
+          )}
           {!connected && <p className="text-[11px] text-amber-600">PID hanya berjalan dengan ESP tersambung (tidak pada mode simulasi).</p>}
         </>
       )}
