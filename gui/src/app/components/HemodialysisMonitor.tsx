@@ -140,6 +140,7 @@ export function HemodialysisMonitor() {
   const [purgeSpeed, setPurgeSpeed] = useState(100); // % kecepatan pompa saat purge (→ PWM)
   const [purgePulse, setPurgePulse] = useState(true); // hentak ON/OFF (lebih bersih)
   const [purgeDuration, setPurgeDuration] = useState(30); // detik, auto-stop purge
+  const [pwmTest, setPwmTest] = useState(false); // Mode Uji PWM: purge + tekanan live ditampilkan
 
   /* ── Data tampilan ── */
   const [artData, setArtData] = useState(
@@ -224,6 +225,8 @@ export function HemodialysisMonitor() {
   paramsRef.current = params;
   durationRef.current = durationMin * 60;
   purgeSpeedRef.current = purgeSpeed;
+  const pwmTestRef = useRef(pwmTest);
+  pwmTestRef.current = pwmTest;
 
   const locked = running && !emergency;
 
@@ -337,14 +340,16 @@ export function HemodialysisMonitor() {
     espSend("K");          // pompa ON (relay → motor)
     setPurging(true);
     setBlockageState("on");
-    setBlockageText(purgePulse ? "Mode Purge (pulse)" : "Mode Purge");
+    setBlockageText(pwmTest ? `Mode Uji PWM ${pwm}` : purgePulse ? "Mode Purge (pulse)" : "Mode Purge");
     setBanner({
       type: "ok",
       msg: `Mode Purge ${purgeSpeed}%${purgePulse ? " · pulse" : ""} — mengosongkan selang. Auto-stop ${purgeDuration} dtk.`,
     });
-    addLog("info", `Mode Purge dimulai @ ${purgeSpeed}%${purgePulse ? " (pulse)" : ""}.`);
+    addLog("info", pwmTest
+      ? `Mode Uji PWM dimulai @ PWM ${pwm} — tekanan live ditampilkan.`
+      : `Mode Purge dimulai @ ${purgeSpeed}%${purgePulse ? " (pulse)" : ""}.`);
     clearPurgeTimers();
-    if (purgePulse) {
+    if (purgePulse && !pwmTest) {
       pulseOnPhase.current = false;                    // sudah ON; tick berikutnya → OFF
       pulseTimer.current = window.setTimeout(pulseTick, PULSE_ON_MS);
     }
@@ -616,6 +621,28 @@ export function HemodialysisMonitor() {
       }
       // Standby (belum Start) → baseline 0 untuk Arteri & Vena, apa pun nilai
       // live dari ESP. Nilai sensor baru ditampilkan/di-monitor setelah Start.
+      // Mode Uji PWM: saat pompa jalan (purge) tampilkan tekanan NYATA dari ESP
+      // tanpa merekam sesi dan tanpa memicu alarm/EMG otomatis.
+      if (!runningRef.current && purgingRef.current && pwmTestRef.current && esp) {
+        const a = typeof esp.art === "number" ? esp.art : 0;
+        const v = typeof esp.ven === "number" ? esp.ven : 0;
+        const ar = typeof esp.artRaw === "number" ? esp.artRaw : a;
+        const vr = typeof esp.venRaw === "number" ? esp.venRaw : v;
+        artBuf.current = [...artBuf.current.slice(1), a];
+        venBuf.current = [...venBuf.current.slice(1), v];
+        artRawBuf.current = [...artRawBuf.current.slice(1), ar];
+        venRawBuf.current = [...venRawBuf.current.slice(1), vr];
+        setArtData(artBuf.current.map((x, i) => ({ i, v: x, raw: artRawBuf.current[i] })));
+        setVenData(venBuf.current.map((x, i) => ({ i, v: x, raw: venRawBuf.current[i] })));
+        setMetrics({
+          art: Math.round(a), artMed: Math.round(ar), artRaw: Math.round(ar),
+          ven: Math.round(v), venMed: Math.round(vr), venRaw: Math.round(vr),
+          rpm: esp.rpm ?? null,
+          flow: typeof esp.flow === "number" ? Math.round(esp.flow) : null,
+          block: !!esp.block,
+        });
+        return;
+      }
       if (!runningRef.current) {
         emaArt.current = 0;
         emaVen.current = 0;
@@ -1080,19 +1107,28 @@ export function HemodialysisMonitor() {
                       <Droplets className="w-3 h-3" />
                       Kecepatan pompa saat Purge
                     </span>
-                    <span className="font-semibold text-amber-600">{purgeSpeed}%</span>
+                    <span className="font-semibold text-amber-600">
+                      {purgeSpeed}% · PWM {Math.round((purgeSpeed / 100) * 255)}
+                    </span>
                   </div>
                   <input
                     type="range"
-                    min={30}
+                    min={pwmTest ? 0 : 30}
                     max={100}
-                    step={5}
+                    step={pwmTest ? 1 : 5}
                     value={purgeSpeed}
                     onChange={(e) => {
                       const pct = Number(e.target.value);
                       setPurgeSpeed(pct);
                       // Saat purge non-pulse, ubah live. Saat pulse, pulseTick yang pakai nilai baru.
-                      if (purging && !purgePulse) espSend("V" + Math.round((pct / 100) * 255));
+                      if (purging && (pwmTest || !purgePulse)) {
+                        const pwm = Math.round((pct / 100) * 255);
+                        espSend("V" + pwm);
+                        if (pwmTest) {
+                          setBlockageText(`Mode Uji PWM ${pwm}`);
+                          addLog("info", `PWM diubah → ${pwm}`);
+                        }
+                      }
                     }}
                     className="w-full accent-amber-500 cursor-pointer"
                   />
@@ -1108,14 +1144,14 @@ export function HemodialysisMonitor() {
                     <input
                       type="number"
                       min={5}
-                      max={120}
+                      max={pwmTest ? 600 : 120}
                       step={5}
                       value={purgeDuration}
                       disabled={purging}
                       onChange={(e) => {
                         let s = parseInt(e.target.value, 10);
                         if (isNaN(s)) s = 30;
-                        s = Math.max(5, Math.min(120, s));
+                        s = Math.max(5, Math.min(pwmTest ? 600 : 120, s));
                         setPurgeDuration(s);
                       }}
                       className="w-16 text-right border border-amber-200 rounded px-1 py-0.5 disabled:opacity-50"
@@ -1135,6 +1171,25 @@ export function HemodialysisMonitor() {
                     checked={purgePulse}
                     disabled={purging}
                     onChange={(e) => setPurgePulse(e.target.checked)}
+                    className="accent-amber-500 w-4 h-4 cursor-pointer disabled:opacity-50"
+                  />
+                </label>
+
+                {/* Toggle Mode Uji PWM */}
+                <label className="flex items-center justify-between text-xs cursor-pointer select-none">
+                  <span className="flex items-center gap-1 text-amber-600">
+                    <Waves className="w-3 h-3" />
+                    Mode Uji PWM (tekanan live, tanpa pulse)
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={pwmTest}
+                    disabled={purging}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      setPwmTest(on);
+                      if (!on) setPurgeDuration((d) => Math.min(d, 120));
+                    }}
                     className="accent-amber-500 w-4 h-4 cursor-pointer disabled:opacity-50"
                   />
                 </label>

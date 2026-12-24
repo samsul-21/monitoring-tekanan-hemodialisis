@@ -37,6 +37,8 @@ function stripVersionedImports() {
 }
 
 export default defineConfig({
+  // Path relatif agar build bisa di-host di GitHub Pages (subfolder repo)
+  base: './',
   plugins: [
     stripVersionedImports(),
     figmaAssetResolver(),
