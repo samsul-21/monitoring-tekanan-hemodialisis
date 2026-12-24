@@ -4,6 +4,12 @@ Dashboard web untuk prototipe monitoring tekanan *arterial* dan *venous* pada si
 
 Dibuat dengan Vite, React, dan Tailwind. Tampilan awalnya berasal dari templat Figma *Medical Monitoring Dashboard (Community)*.
 
+## Versi online
+
+**https://samsul-21.github.io/monitoring-tekanan-hemodialisis/**
+
+Dibangun dan dipasang otomatis oleh GitHub Actions (`.github/workflows/pages.yml`) setiap ada *push* yang mengubah folder `gui/`. Koneksi ke ESP32-S3 tetap lewat kabel USB (Web Serial) di komputer yang membuka halaman; internet hanya dipakai untuk memuat tampilan.
+
 ## Menjalankan
 
 ```bash
@@ -28,13 +34,14 @@ npm run build      # hasil build ke folder dist/
 - **Tekanan *real-time***: grafik menampilkan dua garis, yaitu sinyal setelah *Median Filter* (`artRaw`/`venRaw`, tipis) dan sinyal akhir setelah EWMA (`art`/`ven`, tebal). Filter dijalankan di firmware, dan GUI tidak memfilter ulang data dari ESP.
 - **Label sumber data**: setiap panel menampilkan **LIVE sensor** bila data berasal dari ESP, atau **Simulasi** bila GUI berjalan tanpa perangkat.
 - **Mode Purge**: menjalankan pompa di luar sesi untuk mengosongkan selang. Kecepatan 30–100 %, mode *pulse* (hentak nyala-mati), dan berhenti otomatis setelah durasi yang dipilih (bawaan 30 detik).
+- **Mode Uji PWM**: centang di panel Purge untuk menjalankan pompa pada PWM tertentu (0–255, bisa diubah saat berjalan, maks. 600 detik) sambil menampilkan tekanan *live* tanpa mode *pulse*.
 - **Sensor kecepatan**: `RPM_SENSOR_READY = false` di `src/app/lib/espSerial.ts`. Selama sensor belum dipasang, RPM dan laju alir ditampilkan "tidak diukur" dan kolomnya kosong saat ekspor.
 
 ## Pengaman
 
 | Kondisi | Tindakan |
 |---|---|
-| Tekanan *venous* melewati batas alarm | Pompa berhenti, alarm berbunyi. Batas yang sama dikirim ke firmware (`T<mmHg>;`) sehingga firmware juga ikut menghentikan pompa. |
+| Tekanan *venous* melewati batas alarm | GUI menghentikan pompa dan membunyikan alarm. Batas dikirim ke firmware (`T<mmHg>;`); firmware menandai `block` pada data. |
 | Data sensor berhenti lebih dari 2 detik | Sesi dihentikan |
 | Kabel USB terlepas | Sesi dihentikan, status koneksi berubah menjadi terputus |
 | GUI tidak merespons | GUI mengirim *heartbeat* `H` setiap 1 detik. Firmware mematikan pompa bila *heartbeat* hilang lebih dari 3 detik. |

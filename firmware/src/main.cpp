@@ -401,7 +401,12 @@ float bacaRpm() {
      'V' set kecepatan pompa: 'V'+angka 0..255 (mis. "V180")
      'H' sinyal hidup dari GUI (tiap 1 dtk selama pompa jalan)
      'T' batas alarm vena: 'T'+mmHg+';' (mis. "T250;")
+     'X' mode rekam mentah ON/OFF: tiap ~12 ms kirim "D,<ms>,<Vvena>,<Varteri>"
+         (tegangan OUT sensor, 1 konversi per kanal, tanpa median/EWMA/clamp).
+         Selama mode ini JSON GUI berhenti; pengaman heartbeat & tombol tetap jalan.
      '?' cetak status      (balasan diawali "ACK,")                           */
+bool rekamRaw = false;   // mode rekam mentah (perintah 'X')
+
 void handleSerial() {
   while (Serial.available()) {
     char c = Serial.read();
@@ -444,6 +449,7 @@ void handleSerial() {
         if (lengkap && n > 0 && v >= 1 && v <= 1500) venAlarm = v;   // selain itu diabaikan
         break;
       }
+      case 'X': rekamRaw = !rekamRaw; streaming = false; break;
       case '?':
         Serial.printf("ACK,stream=%d,pump=%d,buzzer=%d,relay=%d,pwm=%d,limVen=%d,hb=%d\n",
                       streaming, pumpOn, buzzerOn, relayOn, pumpPwm, venAlarm, hbAktif);
@@ -583,6 +589,16 @@ void loop() {
   cekHeartbeat();    // GUI/USB putus saat pompa jalan -> stop + alarm
   updateIndicators();// LED1=RUN / LED2=STANDBY / LED3=ALARM sesuai status
   updateAlarm();     // pola beep+kedip EMERGENCY (non-blocking, tiap loop)
+
+  if (rekamRaw) {   // mode rekam: 1 konversi per kanal, tanpa median/EWMA/clamp
+    adsWriteReg(0x00, vena.reg0);   delayMicroseconds(50);
+    double vv = adsReadRaw() / ADS1220_FS * ADS1220_VREF * DIV_RATIO;
+    adsWriteReg(0x00, arteri.reg0); delayMicroseconds(50);
+    double va = adsReadRaw() / ADS1220_FS * ADS1220_VREF * DIV_RATIO;
+    Serial.printf("D,%lu,%.5f,%.5f\n", (unsigned long)millis(), vv, va);
+    delay(5);
+    return;
+  }
 
   static uint32_t tSampel = 0;
 #if MODE_GUI

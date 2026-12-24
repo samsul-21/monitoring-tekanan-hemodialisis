@@ -177,7 +177,9 @@ Firmware mengirim JSON 10×/detik, cocok dengan parser GUI (`espSerial.ts`):
 - `artRaw` / `venRaw` = hasil median sebelum EWMA, mmHg.
 - `rpm` / `flow` = 0 selama sensor kecepatan belum dipasang.
 - `limVen` = batas alarm vena yang sedang berlaku (diatur GUI dengan `T<mmHg>;`).
-- `block` = `true` bila tekanan vena melewati `limVen`.
+- `block` = `true` bila tekanan vena melewati `limVen` (GUI yang menghentikan pompa).
+
+Perintah `X` mengaktifkan/mematikan **mode rekam mentah**: JSON berhenti, firmware mengirim ±83 baris/detik `D,<ms>,<Vvena>,<Varteri>` (tegangan OUT sensor, 1 konversi per kanal, tanpa median/EWMA). Pengaman *heartbeat* dan tombol tetap aktif. Dipakai untuk merekam data mentah pengujian.
 
 ---
 

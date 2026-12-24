@@ -54,7 +54,7 @@ pio run -t upload        # board esp32-s3-devkitc-1
 - Keluaran serial (115200 baud), satu JSON per baris:
   `{"art":..,"ven":..,"artRaw":..,"venRaw":..,"rpm":..,"flow":..,"limVen":..,"block":..}`
   `artRaw`/`venRaw` adalah hasil median sebelum EWMA.
-- Pengaman: pompa berhenti bila tekanan *venous* melewati batas, sinyal *heartbeat* dari GUI hilang lebih dari 3 detik, atau tombol Emergency ditekan.
+- Pengaman: bila tekanan *venous* melewati batas, firmware menandai `block` dan GUI menghentikan pompa. Firmware sendiri mematikan pompa bila sinyal *heartbeat* dari GUI hilang lebih dari 3 detik atau tombol Emergency ditekan.
 
 | Perintah | Fungsi |
 |---|---|
@@ -65,9 +65,12 @@ pio run -t upload        # board esp32-s3-devkitc-1
 | `V<0..255>` | Kecepatan pompa (PWM) |
 | `H` | *Heartbeat* dari GUI |
 | `T<mmHg>;` | Batas alarm *venous* |
+| `X` | Mode rekam mentah ON/OFF: ±83 baris/detik `D,<ms>,<Vvena>,<Varteri>` (tegangan OUT sensor tanpa filter); JSON berhenti selama mode ini |
 | `?` | Status |
 
 ## GUI
+
+Versi *online* (otomatis diperbarui tiap ada perubahan di folder `gui/`): **https://samsul-21.github.io/monitoring-tekanan-hemodialisis/**. Buka dengan Chrome/Edge desktop; ESP32-S3 tetap disambung lewat kabel USB ke komputer yang membuka halaman.
 
 ```bash
 cd gui
