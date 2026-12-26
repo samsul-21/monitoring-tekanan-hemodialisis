@@ -492,7 +492,7 @@ export function HemodialysisMonitor() {
       .filter(Boolean)
       .join(", ");
     addLog("ok", hwSession.current
-      ? `Blood pump dijalankan.${RPM_SENSOR_READY ? "" : " RPM tidak diukur; laju alir diperkirakan dari tekanan arteri."}`
+      ? `Blood pump dijalankan.${RPM_SENSOR_READY ? "" : " RPM tidak diukur."}`
       : `Blood pump dijalankan @ ${PUMP_RPM} RPM (${rpmToFlow(PUMP_RPM).toFixed(1)} mL/min)`);
     addLog("info", `Sesi ${durationMin} menit dimulai${who ? " — " + who : ""}.`);
     setBanner({ type: "ok", msg: "Sistem aktif — pengambilan data berjalan. Stop hanya via EMG." });
@@ -1110,7 +1110,7 @@ export function HemodialysisMonitor() {
                   />
                   {emergency ? "EMERGENCY" : running ? "Aktif" : "Standby"}
                 </Badge>
-                <div className="text-xs text-gray-400 mt-2">Laju alir{hwSession.current && !RPM_SENSOR_READY ? " (perkiraan dari tekanan)" : ""}</div>
+                <div className="text-xs text-gray-400 mt-2">Laju alir</div>
                 <div className="text-sm font-semibold text-amber-600">
                   {running
                     ? hwSession.current ? metrics?.flow?.toFixed(0) ?? "—" : rpmToFlow(PUMP_RPM).toFixed(1)
