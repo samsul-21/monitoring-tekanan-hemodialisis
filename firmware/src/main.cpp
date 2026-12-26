@@ -283,6 +283,20 @@ bool pumpOn    = false;
 #define PUMP_PWM   255   // 0..255 kecepatan motor A (255 = penuh). Default saat boot.
 uint8_t pumpPwm = PUMP_PWM;   // kecepatan aktif (bisa diatur GUI via 'V<nilai>')
 
+// Kick-start: motor butuh PWM ~180 untuk mulai berputar dari diam (uji 26 Des 2026),
+// padahal setelah berputar bisa jalan di PWM lebih rendah. Saat pompa mulai, ENA diberi
+// PWM penuh sebentar lalu turun ke nilai target (manual/PID). Non-blocking.
+#define KICK_PWM 255
+#define KICK_MS  400
+uint32_t tKick = 0;            // 0 = tidak sedang kick
+void mulaiKick() { analogWrite(PIN_ENA, KICK_PWM); tKick = millis() | 1; }
+void cekKick() {
+  if (tKick && millis() - tKick >= KICK_MS) {
+    tKick = 0;
+    if (pumpOn) analogWrite(PIN_ENA, pumpPwm);
+  }
+}
+
 // ---------------------------------------------------------------------------
 //  Kendali PID kecepatan pompa (umpan balik: tekanan ARTERI terfilter, 10 Hz)
 //  Perintah 'C<sp>,<Kp>,<Ki>,<Kd>,<PWMmin>,<PWMmax>;'  → PID aktif
@@ -310,7 +324,7 @@ void pidStep(float p, float dt) {
   pidI = constrain(pidI, (float)pidMin, (float)pidMax);
   float u = constrain(pidKp * e + pidI + pidKd * d, (float)pidMin, (float)pidMax);
   pumpPwm = (uint8_t)lroundf(u);
-  analogWrite(PIN_ENA, pumpPwm);
+  if (!tKick) analogWrite(PIN_ENA, pumpPwm);
 }
 
 // Batas alarm vena (mmHg) untuk deteksi sumbatan. Mengikuti setelan GUI ('T').
@@ -373,8 +387,10 @@ void setPump(bool on) {
     if (pidOn) { pumpPwm = pidMin; pidReset(pidMin); }   // PID mulai pelan dari PWM minimum
     digitalWrite(PIN_IN1, HIGH);
     digitalWrite(PIN_IN2, LOW);
-    analogWrite(PIN_ENA, pumpPwm);
+    if (pumpPwm > 0 && pumpPwm < KICK_PWM) mulaiKick();   // dorongan awal
+    else { tKick = 0; analogWrite(PIN_ENA, pumpPwm); }
   } else {
+    tKick = 0;
     hbAktif = false;                 // pompa mati → pengaman tak perlu aktif
     digitalWrite(PIN_IN1, LOW);      // matikan motor dulu
     digitalWrite(PIN_IN2, LOW);
@@ -461,9 +477,13 @@ void terapkanV(Parser &p) {
   if (p.n > 0) {
     p.buf[p.n] = '\0';
     int v = constrain(atoi(p.buf), 0, 255);
+    bool dariDiam = (pumpPwm == 0 && v > 0);
     pumpPwm = (uint8_t)v;
     pidOn = false;                               // PWM manual → PID mati
-    if (pumpOn) analogWrite(PIN_ENA, pumpPwm);   // terapkan langsung bila pompa jalan
+    if (pumpOn) {                                // terapkan langsung bila pompa jalan
+      if (dariDiam && v < KICK_PWM) mulaiKick();  // motor diam → dorongan awal
+      else if (!tKick) analogWrite(PIN_ENA, pumpPwm);
+    }
   }
   p.st = 0; p.n = 0;
 }
@@ -481,7 +501,8 @@ void terapkanC(Parser &p) {
   pidMin = (int)v[4]; pidMax = (int)v[5];
   pidOn = true;
   if (baru) pidReset(pumpOn ? pumpPwm : pidMin);   // bumpless: mulai dari PWM sekarang
-  if (pumpOn) analogWrite(PIN_ENA, pumpPwm = constrain(pumpPwm, pidMin, pidMax));
+  pumpPwm = constrain(pumpPwm, pidMin, pidMax);
+  if (pumpOn && !tKick) analogWrite(PIN_ENA, pumpPwm);
 }
 
 void terapkanTeks(Parser &p) {   // perintah W / A (diakhiri newline)
@@ -705,6 +726,7 @@ void loop() {
   if (netInfoChanged()) kirimNet();   // umumkan mode/IP WiFi ke GUI
   handleButtons();   // tombol fisik -> aksi lokal + event ke GUI
   cekHeartbeat();    // GUI/USB putus saat pompa jalan -> stop + alarm
+  cekKick();         // akhiri dorongan awal motor setelah KICK_MS
   updateIndicators();// LED1=RUN / LED2=STANDBY / LED3=ALARM sesuai status
   updateAlarm();     // pola beep+kedip EMERGENCY (non-blocking, tiap loop)
 
@@ -738,7 +760,7 @@ void loop() {
   Hasil hVena   = ukur(vena);
   Hasil hArteri = ukur(arteri);
 
-  if (pidOn && pumpOn) pidStep((float)hArteri.pMmhg, dtPid);   // kendali PID 10 Hz
+  if (pidOn && pumpOn && !tKick) pidStep((float)hArteri.pMmhg, dtPid);   // kendali PID 10 Hz
 
   float rpm  = bacaRpm();
   float flow = rpm * ML_PER_REV;
