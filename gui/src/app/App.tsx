@@ -598,7 +598,7 @@ export default function App() {
                               </ResponsiveContainer>
                             </div>
                             <p className="text-xs text-gray-500 mt-1">
-                              {flow == null ? (live ? "Belum ada perkiraan (pompa/tekanan belum terbaca)" : "—") : flow > 0 && (flow < FLOW_EST_RANGE.min || flow > FLOW_EST_RANGE.max) ? `Di luar rentang uji (${FLOW_EST_RANGE.min}–${FLOW_EST_RANGE.max} mL/min)` : ""}
+                              {flow == null ? (live ? "Belum terbaca" : "—") : flow > 0 && (flow < FLOW_EST_RANGE.min || flow > FLOW_EST_RANGE.max) ? `Di luar rentang uji (${FLOW_EST_RANGE.min}–${FLOW_EST_RANGE.max} mL/min)` : ""}
                             </p>
                           </>
                         );
