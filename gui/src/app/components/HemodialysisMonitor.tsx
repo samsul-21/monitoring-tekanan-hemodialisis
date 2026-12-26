@@ -108,8 +108,8 @@ type BannerType = "idle" | "ok" | "emg" | "done";
 
 /* ── Kendali PID pompa (dijalankan firmware; umpan balik tekanan ARTERI) ── */
 type PidParams = { sp: number; kp: number; ki: number; kd: number; min: number; max: number };
-// min 160: hasil pemetaan 26 Des 2026 (motor tetap berputar ≥ ~160; firmware memberi kick-start saat mulai)
-const DEFAULT_PID: PidParams = { sp: -80, kp: 1, ki: 0.5, kd: 0, min: 160, max: 255 };
+// Kp 2, Ki 1: hasil tuning 26 Des 2026; min 160: motor tetap berputar ≥ ~160 (firmware memberi kick-start saat mulai)
+const DEFAULT_PID: PidParams = { sp: -80, kp: 2, ki: 1, kd: 0, min: 160, max: 255 };
 const PID_KEY = "hdPidParams";
 function loadPid(): PidParams {
   try {

@@ -306,8 +306,8 @@ void cekKick() {
 // ---------------------------------------------------------------------------
 bool  pidOn  = false;
 float pidSp  = -80.0f;           // mmHg (negatif)
-float pidKp  = 1.0f, pidKi = 0.5f, pidKd = 0.0f;
-int   pidMin = 80,   pidMax = 255;
+float pidKp  = 2.0f, pidKi = 1.0f, pidKd = 0.0f;   // hasil tuning 26 Des 2026
+int   pidMin = 160,  pidMax = 255;
 float pidI   = 0.0f;             // suku integral (satuan PWM)
 float pidPrev = NAN;             // tekanan sebelumnya (suku D pada pengukuran)
 
