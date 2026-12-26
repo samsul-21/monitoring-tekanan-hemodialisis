@@ -130,7 +130,7 @@ export function EspProvider({ children }: { children: ReactNode }) {
     if (!RPM_SENSOR_READY) {
       // sensor RPM belum siap → laju alir diperkirakan dari tekanan arteri (hasil uji laju alir)
       delete s.rpm;
-      const q = estimateFlow(s.art, s.pwm);
+      const q = estimateFlow(s);
       if (q === undefined) delete s.flow; else s.flow = q;
     }
     sampleRef.current = s;

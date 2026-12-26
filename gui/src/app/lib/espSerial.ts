@@ -25,10 +25,19 @@ export const RPM_SENSOR_READY = false;
  *  rentang yang diuji (sekitar −50 s.d. −123 mmHg ≈ 173–417 mL/min). */
 export const FLOW_EST_RATIO = 0.287;
 export const FLOW_EST_RANGE = { min: 173, max: 417 };
-export function estimateFlow(art: number | undefined, pwm: number | undefined): number | undefined {
+/** Rumus hanya sah saat cairan mengalir normal: PID aktif, motor di atas ambang
+ *  berputar (PWM 160) dan belum jenuh (255), serta tekanan sudah mengikuti setpoint.
+ *  Motor macet, sumbatan, atau sisi arteri terbuka membuat tekanan jauh dari
+ *  setpoint → flow tidak ditampilkan. */
+export const FLOW_EST_PWM_MIN = 160;
+export const FLOW_EST_BAND = 10; // mmHg dari setpoint
+export function estimateFlow(s: EspSample): number | undefined {
+  const { art, pwm, pid, sp } = s;
   if (typeof pwm !== "number") return undefined; // firmware lama: status pompa tak diketahui
   if (pwm <= 0) return 0; // pompa mati
-  if (typeof art !== "number" || art >= 0) return undefined;
+  if (!pid || typeof sp !== "number" || typeof art !== "number") return undefined; // hanya mode setpoint (PID)
+  if (pwm < FLOW_EST_PWM_MIN || pwm >= 255) return undefined; // motor bisa macet / PID jenuh
+  if (Math.abs(art - sp) > FLOW_EST_BAND) return undefined; // belum/tidak mengikuti setpoint
   return -art / FLOW_EST_RATIO;
 }
 
