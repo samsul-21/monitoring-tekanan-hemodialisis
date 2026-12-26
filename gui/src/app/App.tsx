@@ -43,6 +43,7 @@ import { Textarea } from "./components/ui/textarea";
 import { HemodialysisMonitor } from "./components/HemodialysisMonitor";
 import { EspControls } from "./components/EspControls";
 import { useEsp } from "./lib/espContext";
+import { FLOW_EST_RANGE } from "./lib/espSerial";
 import { useSession } from "./lib/sessionContext";
 import {
   Heart,
@@ -597,7 +598,7 @@ export default function App() {
                               </ResponsiveContainer>
                             </div>
                             <p className="text-xs text-gray-500 mt-1">
-                              {flow == null && live ? "Tidak diukur — sensor RPM belum terpasang" : "Flow = RPM × kalibrasi pompa (dari ESP)"}
+                              {flow == null ? (live ? "Belum ada perkiraan (pompa/tekanan belum terbaca)" : "—") : flow > 0 && (flow < FLOW_EST_RANGE.min || flow > FLOW_EST_RANGE.max) ? `Perkiraan dari tekanan arteri — di luar rentang uji (${FLOW_EST_RANGE.min}–${FLOW_EST_RANGE.max} mL/min)` : "Perkiraan dari tekanan arteri (Q = |P| / 0,287, hasil uji laju alir), bukan sensor aliran"}
                             </p>
                           </>
                         );
@@ -822,7 +823,7 @@ export default function App() {
                               <p className="font-semibold text-blue-900">{num(live?.rpm, "")}</p>
                             </div>
                             <div className="rounded-lg bg-gray-50 p-2">
-                              <p className="text-xs text-gray-500">Flow</p>
+                              <p className="text-xs text-gray-500">Flow (perkiraan)</p>
                               <p className="font-semibold text-blue-900">{num(live?.flow, "mL/min")}</p>
                             </div>
                           </div>

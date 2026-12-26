@@ -19,6 +19,19 @@
  *  terbaca; selama false, RPM & flow dari ESP tidak ditampilkan/direkam. */
 export const RPM_SENSOR_READY = false;
 
+/** Laju alir PERKIRAAN tanpa sensor aliran, dari uji laju alir 26 Des 2026
+ *  (5 uji PWM + 4 uji PID, metode volume 60 s): |P_arteri| / Q = 0,287 mmHg per mL/min
+ *  (simpangan baku 0,009; rentang 0,27–0,30). Hanya berlaku untuk rangkaian uji dan
+ *  rentang yang diuji (sekitar −50 s.d. −123 mmHg ≈ 173–417 mL/min). */
+export const FLOW_EST_RATIO = 0.287;
+export const FLOW_EST_RANGE = { min: 173, max: 417 };
+export function estimateFlow(art: number | undefined, pwm: number | undefined): number | undefined {
+  if (typeof pwm !== "number") return undefined; // firmware lama: status pompa tak diketahui
+  if (pwm <= 0) return 0; // pompa mati
+  if (typeof art !== "number" || art >= 0) return undefined;
+  return -art / FLOW_EST_RATIO;
+}
+
 export type EspSample = {
   art?: number; // tekanan arteri (mmHg) — SUDAH terfilter (median+EWMA) di firmware
   ven?: number; // tekanan vena (mmHg) — SUDAH terfilter di firmware

@@ -12,7 +12,7 @@
        WiFi tersambung otomatis dan disambung ulang bila sempat putus.
    ────────────────────────────────────────────────────────────── */
 
-import { RPM_SENSOR_READY } from "./espSerial";
+import { RPM_SENSOR_READY, estimateFlow } from "./espSerial";
 import {
   createContext,
   useContext,
@@ -127,7 +127,12 @@ export function EspProvider({ children }: { children: ReactNode }) {
       setNet(s.net);
       return;
     }
-    if (!RPM_SENSOR_READY) { delete s.rpm; delete s.flow; } // sensor belum siap
+    if (!RPM_SENSOR_READY) {
+      // sensor RPM belum siap → laju alir diperkirakan dari tekanan arteri (hasil uji laju alir)
+      delete s.rpm;
+      const q = estimateFlow(s.art, s.pwm);
+      if (q === undefined) delete s.flow; else s.flow = q;
+    }
     sampleRef.current = s;
     sampleAtRef.current = Date.now();
   }

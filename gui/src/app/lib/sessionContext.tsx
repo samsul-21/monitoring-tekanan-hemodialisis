@@ -160,7 +160,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     ];
     const header = [
       "Jam", "Detik", "Arteri EWMA (mmHg)", "Arteri Median", "Arteri Raw ADC",
-      "Vena EWMA (mmHg)", "Vena Median", "Vena Raw ADC", "RPM", "Flow (mL/min)", "PWM", "Mode Pompa", "Setpoint PID (mmHg)", "Status",
+      "Vena EWMA (mmHg)", "Vena Median", "Vena Raw ADC", "RPM", "Flow perkiraan (mL/min)", "PWM", "Mode Pompa", "Setpoint PID (mmHg)", "Status",
     ];
     const out = ["sep=,"];
     meta.forEach((r) => out.push(r.map(csvCell).join(D)));
@@ -231,7 +231,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   <div class="cards">
     <div class="card"><h3>Tekanan Arteri (mmHg)</h3>min ${f(s.art.min)} · rata ${f(s.art.avg)} · maks ${f(s.art.max)}</div>
     <div class="card"><h3>Tekanan Vena (mmHg)</h3>min ${f(s.ven.min)} · rata ${f(s.ven.avg)} · maks ${f(s.ven.max)}</div>
-    <div class="card"><h3>Pompa</h3>${rows.some((r) => r.rpm != null) ? `RPM rata ${f(s.rpm.avg)} · Flow rata ${f(s.flow.avg)} mL/min` : "RPM dan laju alir tidak diukur"}</div>
+    <div class="card"><h3>Pompa</h3>${rows.some((r) => r.rpm != null) ? `RPM rata ${f(s.rpm.avg)} · Flow rata ${f(s.flow.avg)} mL/min` : rows.some((r) => r.flow != null) ? `Flow perkiraan rata ${f(s.flow.avg)} mL/min (dari tekanan arteri, bukan sensor aliran)` : "RPM dan laju alir tidak diukur"}</div>
   </div>
   <table>
     <thead><tr><th>Jam</th><th>Detik</th><th>Arteri</th><th>Vena</th><th>PWM</th><th>Setpoint</th><th>RPM</th><th>Flow</th><th>Status</th></tr></thead>
