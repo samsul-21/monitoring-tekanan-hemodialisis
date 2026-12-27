@@ -771,7 +771,7 @@ void loop() {
   // limVen dikirim agar GUI bisa memastikan batasnya sama
   char b[200];
   snprintf(b, sizeof b,
-           "{\"art\":%.0f,\"ven\":%.0f,\"artRaw\":%.0f,\"venRaw\":%.0f,"
+           "{\"art\":%.2f,\"ven\":%.2f,\"artRaw\":%.2f,\"venRaw\":%.2f,"
            "\"rpm\":%.0f,\"flow\":%.0f,\"limVen\":%d,\"block\":%s,\"pwm\":%d,\"pid\":%d,\"sp\":%.0f}",
            (double)hArteri.pMmhg, (double)hVena.pMmhg, (double)hArteri.pMmhgRaw,
            (double)hVena.pMmhgRaw, (double)rpm, (double)flow, venAlarm,
