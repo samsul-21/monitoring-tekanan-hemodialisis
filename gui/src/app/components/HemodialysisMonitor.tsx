@@ -133,7 +133,10 @@ function pidError(p: PidParams, artAlarm: number): string | null {
 }
 
 const rpmToFlow = (rpm: number) => rpm * ML_PER_REV;
-const fmtSigned = (v: number) => (v > 0 ? "+" : "") + v;
+// Tekanan dari ESP dikirim 2 desimal (0,01 mmHg); disimpan 2 desimal, ditampilkan 1 desimal.
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const fmtP = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+const fmtSigned = (v: number) => (v > 0 ? "+" : "") + fmtP(v);
 
 function medFilter(win: number[], val: number, sz: number) {
   win.push(val);
@@ -704,8 +707,8 @@ export function HemodialysisMonitor() {
         setArtData(artBuf.current.map((x, i) => ({ i, v: x, raw: artRawBuf.current[i] })));
         setVenData(venBuf.current.map((x, i) => ({ i, v: x, raw: venRawBuf.current[i] })));
         setMetrics({
-          art: Math.round(a), artMed: Math.round(ar), artRaw: Math.round(ar),
-          ven: Math.round(v), venMed: Math.round(vr), venRaw: Math.round(vr),
+          art: r2(a), artMed: r2(ar), artRaw: r2(ar),
+          ven: r2(v), venMed: r2(vr), venRaw: r2(vr),
           rpm: esp.rpm ?? null,
           flow: typeof esp.flow === "number" ? Math.round(esp.flow) : null,
           block: !!esp.block,
@@ -790,15 +793,18 @@ export function HemodialysisMonitor() {
       setArtData(artBuf.current.map((v, i) => ({ i, v, raw: artRawBuf.current[i] })));
       setVenData(venBuf.current.map((v, i) => ({ i, v, raw: venRawBuf.current[i] })));
 
-      const av = Math.round(dispArt);
-      const vv = Math.round(dispVen);
+      const av = r2(dispArt);
+      const vv = r2(dispVen);
+      // Keputusan alarm tetap pada mmHg bulat (sama seperti firmware: lround) agar batas tidak berubah.
+      const avI = Math.round(dispArt);
+      const vvI = Math.round(dispVen);
       const s: Sample = {
         art: av,
-        artMed: Math.round(medArtVal),
-        artRaw: Math.round(rawArtVal),
+        artMed: r2(medArtVal),
+        artRaw: r2(rawArtVal),
         ven: vv,
-        venMed: Math.round(medVenVal),
-        venRaw: Math.round(rawVenVal),
+        venMed: r2(medVenVal),
+        venRaw: r2(rawVenVal),
         rpm: esp ? esp.rpm ?? null : PUMP_RPM,
         flow:
           esp
@@ -815,7 +821,7 @@ export function HemodialysisMonitor() {
       // Alarm threshold → emergency otomatis (HANYA saat sesi berjalan;
       // sebelum Start, nilai live cuma dipantau, tidak memicu EMG).
       if (runningRef.current && !alarmActive.current && !emergencyRef.current) {
-        if (av < P.artAlarm || vv > P.venAlarm) {
+        if (avI < P.artAlarm || vvI > P.venAlarm) {
           alarmActive.current = true;
           triggerEmergency("threshold");
         }
@@ -823,7 +829,7 @@ export function HemodialysisMonitor() {
 
       if (Date.now() - lastLogTime.current > 10000) {
         lastLogTime.current = Date.now();
-        addLog("ok", `t+${elapsedRef.current}s — Art ${av} mmHg · Ven +${vv} mmHg`);
+        addLog("ok", `t+${elapsedRef.current}s — Art ${fmtP(av)} mmHg · Ven ${fmtSigned(vv)} mmHg`);
       }
     }, SIGNAL_INTERVAL);
   }, []);
@@ -878,7 +884,7 @@ export function HemodialysisMonitor() {
   const windowRange = (data: { v: number | null }[]) => {
     const vals = data.map((d) => d.v).filter((v): v is number => v !== null);
     return vals.length
-      ? { max: Math.round(Math.max(...vals)), min: Math.round(Math.min(...vals)) }
+      ? { max: r2(Math.max(...vals)), min: r2(Math.min(...vals)) }
       : { max: 0, min: 0 };
   };
   const artWin = windowRange(artData);
@@ -889,14 +895,14 @@ export function HemodialysisMonitor() {
   const artBarPct = metrics ? Math.min(100, Math.max(0, ((metrics.art - params.artNormMin) / artRange) * 100)) : 0;
   const venBarPct = metrics ? Math.min(100, Math.max(0, ((metrics.ven - params.venNormMin) / venRange) * 100)) : 0;
   const artBarColor = metrics
-    ? metrics.art < params.artAlarm
+    ? Math.round(metrics.art) < params.artAlarm
       ? "#dc2626"
       : metrics.art < params.artNormMin || metrics.art > params.artNormMax
         ? "#d97706"
         : "#3b82f6"
     : "#3b82f6";
   const venBarColor = metrics
-    ? metrics.ven > params.venAlarm
+    ? Math.round(metrics.ven) > params.venAlarm
       ? "#dc2626"
       : metrics.ven < params.venNormMin || metrics.ven > params.venNormMax
         ? "#d97706"
@@ -1337,7 +1343,7 @@ export function HemodialysisMonitor() {
               </div>
               <div className="flex justify-between text-[10px] text-gray-400 mt-0.5">
                 <span>{params.artNormMin}</span>
-                <span className="text-blue-600">{metrics ? metrics.art : "—"}</span>
+                <span className="text-blue-600">{metrics ? fmtP(metrics.art) : "—"}</span>
                 <span>{params.artNormMax}</span>
               </div>
             </div>
@@ -1475,7 +1481,7 @@ function SignalPanel({
   setpoint?: number | null;
 }) {
   const fmt = (n: number | null) =>
-    n === null ? "—" : signed ? fmtSigned(n) : String(n);
+    n === null ? "—" : signed ? fmtSigned(n) : fmtP(n);
   return (
     <Card className={`${borderClass} shadow-sm`}>
       <CardHeader className="pb-2">
@@ -1517,7 +1523,7 @@ function SignalPanel({
               </div>
               <div>
                 <div className="text-sm font-medium tabular-nums text-gray-400">
-                  {raw === null ? "—" : raw}
+                  {raw === null ? "—" : fmtP(raw)}
                 </div>
                 <div className="text-[10px] text-gray-400">Raw (mmHg)</div>
               </div>
@@ -1786,7 +1792,7 @@ function FVal({
     <div className="flex flex-col">
       <span className="text-xs text-gray-400">{label}</span>
       <span className={`text-lg font-semibold tabular-nums ${className}`}>
-        {value === null ? "—" : signed ? fmtSigned(value) : value}
+        {value === null ? "—" : signed ? fmtSigned(value) : fmtP(value)}
       </span>
     </div>
   );

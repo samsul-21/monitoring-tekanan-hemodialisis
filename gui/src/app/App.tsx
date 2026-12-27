@@ -621,9 +621,9 @@ export default function App() {
                         const last = rows.length ? rows[rows.length - 1] : null;
                         const src = live ?? last;
                         const art =
-                          src && Number.isFinite(src.art) ? Math.round(src.art) : null;
+                          src && Number.isFinite(src.art) ? src.art.toFixed(1) : null;
                         const ven =
-                          src && Number.isFinite(src.ven) ? Math.round(src.ven) : null;
+                          src && Number.isFinite(src.ven) ? src.ven.toFixed(1) : null;
                         return (
                           <div className="space-y-3">
                             <div className="flex items-baseline justify-between">
