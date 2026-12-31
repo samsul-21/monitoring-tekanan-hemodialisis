@@ -306,12 +306,29 @@ void cekKick() {
 // ---------------------------------------------------------------------------
 bool  pidOn  = false;
 float pidSp  = -80.0f;           // mmHg (negatif)
-float pidKp  = 2.0f, pidKi = 1.0f, pidKd = 0.0f;   // hasil tuning 26 Des 2026
+float pidKp  = 1.5f, pidKi = 3.0f, pidKd = 0.0f;   // uji alat 31 Des 2026 (4 ulangan, Kd 0 terbaik)
 int   pidMin = 160,  pidMax = 255;
 float pidI   = 0.0f;             // suku integral (satuan PWM)
 float pidPrev = NAN;             // tekanan sebelumnya (suku D pada pengukuran)
 
 void pidReset(float awal) { pidI = constrain(awal, (float)pidMin, (float)pidMax); pidPrev = NAN; }
+
+// PWM awal PID saat pompa mulai: diperkirakan dari setpoint lewat peta statis PWM–tekanan
+// (uji 26 Des 2026), minimal PID_START_MIN agar motor kuat mulai berputar. Dengan ini
+// mode PID tidak memakai kick-start 255 yang membuat tekanan turun melewati setpoint.
+#define PID_START_MIN 190
+const float petaPwm[]  = {160, 180, 200, 220, 240, 255};
+const float petaMmhg[] = {-29.5f, -47.9f, -57.6f, -69.1f, -94.2f, -122.3f};
+int pwmAwalPid(float sp) {
+  float u = petaPwm[5];
+  if (sp >= petaMmhg[0]) u = petaPwm[0];
+  else for (int i = 0; i < 5; i++)
+    if (sp >= petaMmhg[i + 1]) {
+      u = petaPwm[i] + (petaPwm[i + 1] - petaPwm[i]) * (sp - petaMmhg[i]) / (petaMmhg[i + 1] - petaMmhg[i]);
+      break;
+    }
+  return constrain((int)lroundf(u), max(pidMin, PID_START_MIN), pidMax);
+}
 
 void pidStep(float p, float dt) {
   float e = p - pidSp;
@@ -358,8 +375,10 @@ void setRelay (bool on) { relayOn  = on; digitalWrite(PIN_RELAY,  on ? RELAY_ON 
 #define ALARM_BEEP_OFF   120   // jeda antar beep (ms)
 #define ALARM_BEEPS        3   // jumlah beep per siklus
 
-// Beep konfirmasi singkat (mis. saat Start). Non-blocking: cukup set tenggat.
-#define BEEP_START_MS    150   // lama bunyi konfirmasi Start (ms)
+// Beep konfirmasi singkat saat pompa mulai (Start) dan saat pompa berhenti normal
+// (Stop). Selama pompa berjalan buzzer diam; saat alarm, pola beep-beep-beep di atas
+// mengambil alih. Non-blocking: cukup set tenggat.
+#define BEEP_START_MS    150   // lama bunyi konfirmasi Start/Stop (ms)
 uint32_t beepEnd = 0;
 void startBeep() { beepEnd = millis() + BEEP_START_MS; }
 
@@ -381,13 +400,14 @@ void updateAlarm() {
 // Motor A (blood pump) via L298N: IN1=HIGH,IN2=LOW = maju; ENA = kecepatan.
 // Relay = master power 12V pompa → harus ON dulu sebelum motor dapat daya.
 void setPump(bool on) {
+  if (on != pumpOn) startBeep();     // "biip" sekali saat Start dan saat Stop
   pumpOn = on;
   if (on) {
     setRelay(true);                  // beri daya 12V dulu
-    if (pidOn) { pumpPwm = pidMin; pidReset(pidMin); }   // PID mulai pelan dari PWM minimum
+    if (pidOn) { pumpPwm = pwmAwalPid(pidSp); pidReset(pumpPwm); }   // PID mulai dari PWM perkiraan setpoint
     digitalWrite(PIN_IN1, HIGH);
     digitalWrite(PIN_IN2, LOW);
-    if (pumpPwm > 0 && pumpPwm < KICK_PWM) mulaiKick();   // dorongan awal
+    if (!pidOn && pumpPwm > 0 && pumpPwm < KICK_PWM) mulaiKick();   // dorongan awal (manual saja)
     else { tKick = 0; analogWrite(PIN_ENA, pumpPwm); }
   } else {
     tKick = 0;
@@ -524,7 +544,7 @@ void perintahTunggal(char c) {
     case '0': streaming = false; break;
     case 'B': setBuzzer(true);  break;
     case 'b': setBuzzer(false); break;
-    case 'K': setPump(true); startBeep();  break;   // Start → beep singkat
+    case 'K': setPump(true);    break;   // Start (beep singkat diatur setPump)
     case 'k': setPump(false);   break;
     case 'R': setRelay(true);   break;
     case 'r': setRelay(false);  break;
@@ -757,8 +777,9 @@ void loop() {
   float dtPid = tPid ? (millis() - tPid) / 1000.0f : PERIODE / 1000.0f;
   tPid = millis();
 
-  Hasil hVena   = ukur(vena);
+  // Arteri dibaca dulu (hulu, sebelum pompa), lalu vena (hilir, setelah dialyzer)
   Hasil hArteri = ukur(arteri);
+  Hasil hVena   = ukur(vena);
 
   if (pidOn && pumpOn && !tKick) pidStep((float)hArteri.pMmhg, dtPid);   // kendali PID 10 Hz
 
