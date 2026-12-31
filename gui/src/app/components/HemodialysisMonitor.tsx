@@ -57,6 +57,7 @@ import { steadyInterval } from "../lib/steadyInterval";
    ────────────────────────────────────────────────────────────── */
 
 const N = 100; // panjang buffer gelombang
+const SWEEP_GAP = 4; // titik kosong di depan kursor (gaya osiloskop)
 const MEDIAN_WIN = 5;
 const ALPHA = 0.1;
 const SIGNAL_INTERVAL = 80; // ms
@@ -249,13 +250,23 @@ export function HemodialysisMonitor() {
   const venBuf = useRef<(number | null)[]>(Array(N).fill(null));
   const artRawBuf = useRef<(number | null)[]>(Array(N).fill(null));
   const venRawBuf = useRef<(number | null)[]>(Array(N).fill(null));
-  // Grafik bergeser kiri→kanan: titik terbaru selalu masuk di sisi KIRI (indeks 0),
-  // data lama mengalir ke kanan dan hilang di ujung kanan.
+  // Grafik gaya osiloskop: "sinar" menulis titik baru di posisi kursor yang bergerak
+  // dari kiri ke kanan; sampai ujung kanan kembali ke kiri dan menimpa jejak lama.
+  // SWEEP_GAP titik di depan kursor dikosongkan sebagai pemisah jejak baru/lama.
+  const sweepIdx = useRef(0);
   const pushGrafik = (a: number | null, v: number | null, ar: number | null, vr: number | null) => {
-    artBuf.current = [a, ...artBuf.current.slice(0, N - 1)];
-    venBuf.current = [v, ...venBuf.current.slice(0, N - 1)];
-    artRawBuf.current = [ar, ...artRawBuf.current.slice(0, N - 1)];
-    venRawBuf.current = [vr, ...venRawBuf.current.slice(0, N - 1)];
+    const k = sweepIdx.current;
+    const tulis = (buf: { current: (number | null)[] }, val: number | null) => {
+      const nb = [...buf.current];
+      nb[k] = val;
+      for (let g = 1; g <= SWEEP_GAP; g++) nb[(k + g) % N] = null;
+      buf.current = nb;
+    };
+    tulis(artBuf, a);
+    tulis(venBuf, v);
+    tulis(artRawBuf, ar);
+    tulis(venRawBuf, vr);
+    sweepIdx.current = (k + 1) % N;
     setArtData(artBuf.current.map((x, i) => ({ i, v: x, raw: artRawBuf.current[i] })));
     setVenData(venBuf.current.map((x, i) => ({ i, v: x, raw: venRawBuf.current[i] })));
   };
@@ -365,6 +376,7 @@ export function HemodialysisMonitor() {
     venBuf.current = Array(N).fill(null);
     artRawBuf.current = Array(N).fill(null);
     venRawBuf.current = Array(N).fill(null);
+    sweepIdx.current = 0;
     setArtData(Array.from({ length: N }, (_, i) => ({ i, v: null, raw: null })));
     setVenData(Array.from({ length: N }, (_, i) => ({ i, v: null, raw: null })));
   }
@@ -1049,6 +1061,7 @@ export function HemodialysisMonitor() {
           raw={running && metrics ? metrics.artRaw : 0}
           signed={false}
           setpoint={running && pumpMode === "pid" && hwSession.current ? pid.sp : null}
+          cursor={running ? (sweepIdx.current + N - 1) % N : null}
           live={espLive} lost={emergency && hwSession.current && !espLive}
         />
         <SignalPanel
@@ -1064,6 +1077,7 @@ export function HemodialysisMonitor() {
           min={running && metrics ? venWin.min : 0}
           raw={running && metrics ? metrics.venRaw : 0}
           signed
+          cursor={running ? (sweepIdx.current + N - 1) % N : null}
           live={espLive} lost={emergency && hwSession.current && !espLive}
         />
       </div>
@@ -1454,6 +1468,7 @@ function SignalPanel({
   signed,
   live, lost,
   setpoint,
+  cursor,
 }: {
   title: string;
   color: string;
@@ -1469,9 +1484,29 @@ function SignalPanel({
   signed: boolean;
   live?: boolean; lost?: boolean;
   setpoint?: number | null;
+  cursor?: number | null;
 }) {
   const fmt = (n: number | null) =>
     n === null ? "—" : signed ? fmtSigned(n) : fmtP(n);
+  // Zoom otomatis: sumbu-Y mengikuti rentang data di grafik (min. 10 mmHg) agar
+  // naik-turun kecil terlihat. "Penuh" = rentang tetap dari ambang alarm.
+  const [autoY, setAutoY] = useState(true);
+  const [dMin, dMax] = (() => {
+    if (!autoY) return [yMin, yMax];
+    const vals: number[] = [];
+    for (const d of data) {
+      if (d.v !== null) vals.push(d.v);
+      if (d.raw !== null) vals.push(d.raw);
+    }
+    if (setpoint != null) vals.push(setpoint);
+    if (!vals.length) return [yMin, yMax];
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    if (hi - lo < 10) { const m = (lo + hi) / 2; lo = m - 5; hi = m + 5; }
+    const pad = (hi - lo) * 0.15; lo -= pad; hi += pad;
+    const span = hi - lo;
+    const step = span <= 20 ? 2 : span <= 50 ? 5 : span <= 100 ? 10 : 20;
+    return [Math.floor(lo / step) * step, Math.ceil(hi / step) * step];
+  })();
   return (
     <Card className={`${borderClass} shadow-sm`}>
       <CardHeader className="pb-2">
@@ -1490,6 +1525,14 @@ function SignalPanel({
             <Badge variant="outline" className={`${accentClass} border-current/20 text-[10px]`}>
               Raw · Filter
             </Badge>
+            <button
+              type="button"
+              onClick={() => setAutoY((z) => !z)}
+              className={`text-[10px] px-2 py-0.5 rounded-md border ${autoY ? "bg-gray-800 text-white border-gray-800" : "text-gray-600 border-gray-300"}`}
+              title="Zoom otomatis mengikuti data / skala penuh dari ambang alarm"
+            >
+              {autoY ? "Zoom: Auto" : "Zoom: Penuh"}
+            </button>
           </span>
         </CardTitle>
       </CardHeader>
@@ -1532,18 +1575,19 @@ function SignalPanel({
                   tick={{ fontSize: 9, fill: "#94a3b8" }}
                   height={24}
                   label={{
-                    value: "Sampel ke belakang (kiri = terbaru, ~80 ms/sampel, ≈ 8 s)",
+                    value: "Sapuan kiri → kanan (~80 ms/sampel, 1 layar ≈ 8 s)",
                     position: "insideBottom",
                     offset: -6,
                     style: { fontSize: 10, fill: "#94a3b8" },
                   }}
                 />
                 <YAxis
-                  domain={[yMin, yMax]}
+                  domain={[dMin, dMax]}
                   allowDataOverflow
                   width={46}
                   tick={{ fontSize: 9, fill: "#94a3b8" }}
                   tickCount={9}
+                  tickFormatter={(v: number) => String(Math.round(v * 10) / 10).replace(".", ",")}
                   label={{
                     value: "mmHg",
                     angle: -90,
@@ -1553,6 +1597,9 @@ function SignalPanel({
                   }}
                 />
                 <ReferenceLine y={0} stroke="#94a3b8" strokeDasharray="4 2" strokeWidth={1} />
+                {cursor != null && (
+                  <ReferenceLine x={cursor} stroke={color} strokeOpacity={0.5} strokeWidth={1} />
+                )}
                 {setpoint != null && (
                   <ReferenceLine
                     y={setpoint}
