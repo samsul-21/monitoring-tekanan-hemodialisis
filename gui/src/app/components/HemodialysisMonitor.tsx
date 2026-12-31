@@ -249,6 +249,16 @@ export function HemodialysisMonitor() {
   const venBuf = useRef<(number | null)[]>(Array(N).fill(null));
   const artRawBuf = useRef<(number | null)[]>(Array(N).fill(null));
   const venRawBuf = useRef<(number | null)[]>(Array(N).fill(null));
+  // Grafik bergeser kiri→kanan: titik terbaru selalu masuk di sisi KIRI (indeks 0),
+  // data lama mengalir ke kanan dan hilang di ujung kanan.
+  const pushGrafik = (a: number | null, v: number | null, ar: number | null, vr: number | null) => {
+    artBuf.current = [a, ...artBuf.current.slice(0, N - 1)];
+    venBuf.current = [v, ...venBuf.current.slice(0, N - 1)];
+    artRawBuf.current = [ar, ...artRawBuf.current.slice(0, N - 1)];
+    venRawBuf.current = [vr, ...venRawBuf.current.slice(0, N - 1)];
+    setArtData(artBuf.current.map((x, i) => ({ i, v: x, raw: artRawBuf.current[i] })));
+    setVenData(venBuf.current.map((x, i) => ({ i, v: x, raw: venRawBuf.current[i] })));
+  };
   const espLiveRef = useRef(false);
   const hwSession = useRef(false);        // sesi berjalan memakai ESP (bukan simulasi)
   const hwStartedAt = useRef(0);          // awal sesi/purge, untuk tenggang data pertama
@@ -683,12 +693,7 @@ export function HemodialysisMonitor() {
       }
       // Emergency → bekukan grafik (nilai terakhir memudar jadi kosong).
       if (emergencyRef.current) {
-        artBuf.current = [...artBuf.current.slice(1), null];
-        venBuf.current = [...venBuf.current.slice(1), null];
-        artRawBuf.current = [...artRawBuf.current.slice(1), null];
-        venRawBuf.current = [...venRawBuf.current.slice(1), null];
-        setArtData(artBuf.current.map((v, i) => ({ i, v, raw: artRawBuf.current[i] })));
-        setVenData(venBuf.current.map((v, i) => ({ i, v, raw: venRawBuf.current[i] })));
+        pushGrafik(null, null, null, null);
         return;
       }
       // Standby (belum Start) → baseline 0 untuk Arteri & Vena, apa pun nilai
@@ -700,12 +705,7 @@ export function HemodialysisMonitor() {
         const v = typeof esp.ven === "number" ? esp.ven : 0;
         const ar = typeof esp.artRaw === "number" ? esp.artRaw : a;
         const vr = typeof esp.venRaw === "number" ? esp.venRaw : v;
-        artBuf.current = [...artBuf.current.slice(1), a];
-        venBuf.current = [...venBuf.current.slice(1), v];
-        artRawBuf.current = [...artRawBuf.current.slice(1), ar];
-        venRawBuf.current = [...venRawBuf.current.slice(1), vr];
-        setArtData(artBuf.current.map((x, i) => ({ i, v: x, raw: artRawBuf.current[i] })));
-        setVenData(venBuf.current.map((x, i) => ({ i, v: x, raw: venRawBuf.current[i] })));
+        pushGrafik(a, v, ar, vr);
         setMetrics({
           art: r2(a), artMed: r2(ar), artRaw: r2(ar),
           ven: r2(v), venMed: r2(vr), venRaw: r2(vr),
@@ -720,12 +720,7 @@ export function HemodialysisMonitor() {
         emaVen.current = 0;
         artRawWin.current = [];
         venRawWin.current = [];
-        artBuf.current = [...artBuf.current.slice(1), 0];
-        venBuf.current = [...venBuf.current.slice(1), 0];
-        artRawBuf.current = [...artRawBuf.current.slice(1), 0];
-        venRawBuf.current = [...venRawBuf.current.slice(1), 0];
-        setArtData(artBuf.current.map((v, i) => ({ i, v, raw: artRawBuf.current[i] })));
-        setVenData(venBuf.current.map((v, i) => ({ i, v, raw: venRawBuf.current[i] })));
+        pushGrafik(0, 0, 0, 0);
         return;
       }
       const P = paramsRef.current;
@@ -786,12 +781,7 @@ export function HemodialysisMonitor() {
         dispVen = emaVen.current;
       }
 
-      artBuf.current = [...artBuf.current.slice(1), dispArt];
-      venBuf.current = [...venBuf.current.slice(1), dispVen];
-      artRawBuf.current = [...artRawBuf.current.slice(1), rawArtVal];
-      venRawBuf.current = [...venRawBuf.current.slice(1), rawVenVal];
-      setArtData(artBuf.current.map((v, i) => ({ i, v, raw: artRawBuf.current[i] })));
-      setVenData(venBuf.current.map((v, i) => ({ i, v, raw: venRawBuf.current[i] })));
+      pushGrafik(dispArt, dispVen, rawArtVal, rawVenVal);
 
       const av = r2(dispArt);
       const vv = r2(dispVen);
@@ -1542,7 +1532,7 @@ function SignalPanel({
                   tick={{ fontSize: 9, fill: "#94a3b8" }}
                   height={24}
                   label={{
-                    value: "Sampel (~80 ms/sampel, window ≈ 8 s)",
+                    value: "Sampel ke belakang (kiri = terbaru, ~80 ms/sampel, ≈ 8 s)",
                     position: "insideBottom",
                     offset: -6,
                     style: { fontSize: 10, fill: "#94a3b8" },
