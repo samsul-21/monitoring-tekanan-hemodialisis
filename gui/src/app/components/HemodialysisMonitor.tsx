@@ -108,9 +108,9 @@ type BannerType = "idle" | "ok" | "emg" | "done";
 
 /* ── Kendali PID pompa (dijalankan firmware; umpan balik tekanan ARTERI) ── */
 type PidParams = { sp: number; kp: number; ki: number; kd: number; min: number; max: number };
-// Kp 2, Ki 1: hasil tuning 26 Des 2026; min 160: motor tetap berputar ≥ ~160 (firmware memberi kick-start saat mulai)
-const DEFAULT_PID: PidParams = { sp: -80, kp: 2, ki: 1, kd: 0, min: 160, max: 255 };
-const PID_KEY = "hdPidParams";
+// Kp 1,5, Ki 3: uji alat 31 Des 2026 (4 ulangan, Kd 0 terbaik); min 160: motor tetap berputar ≥ ~160 (mode PID mulai dari PWM perkiraan setpoint, minimal 190, tanpa kick-start)
+const DEFAULT_PID: PidParams = { sp: -80, kp: 1.5, ki: 3, kd: 0, min: 160, max: 255 };
+const PID_KEY = "hdPidParams_v2"; // v2 (31 Des 2026): setelan lama Kp2/Ki1 yang tersimpan di browser diabaikan
 function loadPid(): PidParams {
   try {
     const j = JSON.parse(localStorage.getItem(PID_KEY) || "null");
@@ -174,7 +174,7 @@ export function HemodialysisMonitor() {
   const [purgePulse, setPurgePulse] = useState(true); // hentak ON/OFF (lebih bersih)
   const [purgeDuration, setPurgeDuration] = useState(30); // detik, auto-stop purge
   const [pwmTest, setPwmTest] = useState(false); // Mode Uji PWM: purge + tekanan live ditampilkan
-  const [pumpMode, setPumpMode] = useState<"manual" | "pid">("manual"); // bawaan manual
+  const [pumpMode, setPumpMode] = useState<"manual" | "pid">("pid"); // bawaan PID; manual hanya lewat Mode teknisi
   const [pid, setPidState] = useState<PidParams>(loadPid);
   const pidRef = useRef(pid);
   pidRef.current = pid;
@@ -446,7 +446,7 @@ export function HemodialysisMonitor() {
     espSend("T" + params.venAlarm + ";"); // batas sumbatan firmware = Alarm Ven
     espSend("1");
     if (usePid) {
-      espSend(pidCommand(pid)); // PID aktif; firmware memulai pompa dari PWM minimum
+      espSend(pidCommand(pid)); // PID aktif; firmware memulai pompa dari PWM perkiraan setpoint
       addLog("info", `Kendali ${pidSummary(pid)}.`);
     } else {
       espSend("V" + manualPwm); // manual (juga mematikan PID di firmware)
@@ -1601,7 +1601,7 @@ function SignalPanel({
 }
 
 /* ── Input threshold kecil ── */
-/* Panel mode kendali pompa: Manual (PWM 255) atau PID tekanan arteri. */
+/* Panel kendali pompa: PID tekanan arteri (bawaan); PWM manual hanya lewat Mode teknisi. */
 function PidBox({
   mode, setMode, pid, setPid, running, connected, pwmNow, spActive, artAlarm, onApply, manualPwm, setManualPwm,
 }: {
@@ -1662,24 +1662,20 @@ function PidBox({
           <SlidersHorizontal className="w-3 h-3" />
           Kendali pompa
         </span>
-        <div className="flex rounded border border-violet-200 overflow-hidden">
-          {(["manual", "pid"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              disabled={running}
-              onClick={() => setMode(m)}
-              className={`px-2 py-0.5 text-[11px] disabled:opacity-60 ${
-                mode === m ? "bg-violet-500 text-white" : "bg-white text-violet-600"
-              }`}
-            >
-              {m === "manual" ? "Manual" : "PID"}
-            </button>
-          ))}
-        </div>
+        <span
+          className={`px-2 py-0.5 rounded text-[11px] font-medium ${
+            mode === "pid" ? "bg-violet-500 text-white" : "bg-amber-500 text-white"
+          }`}
+        >
+          {mode === "pid" ? "PID (bawaan)" : "Manual (teknisi)"}
+        </span>
       </div>
       {mode === "manual" ? (
         <div className="space-y-1">
+          <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-1">
+            Mode teknisi: PWM tetap tanpa umpan balik. Hanya untuk pemetaan PWM, pengujian, atau
+            cadangan bila sensor arteri bermasalah. Tekanan tidak dijaga pada setpoint.
+          </p>
           <div className="flex items-center justify-between text-[11px]">
             <span className="text-gray-500">PWM manual (Start &amp; selama sesi)</span>
             <span className="font-semibold text-violet-700">
@@ -1747,6 +1743,21 @@ function PidBox({
           {!connected && <p className="text-[11px] text-amber-600">PID hanya berjalan dengan ESP tersambung (tidak pada mode simulasi).</p>}
         </>
       )}
+      <label
+        className={`flex items-center gap-1.5 pt-1 border-t border-violet-100 text-[11px] text-gray-500 ${
+          running ? "opacity-60" : "cursor-pointer"
+        }`}
+        title={running ? "Mode hanya bisa diganti sebelum Start" : undefined}
+      >
+        <input
+          type="checkbox"
+          checked={mode === "manual"}
+          disabled={running}
+          onChange={(e) => setMode(e.target.checked ? "manual" : "pid")}
+          className="accent-amber-500"
+        />
+        Mode teknisi (PWM manual)
+      </label>
     </div>
   );
 }
